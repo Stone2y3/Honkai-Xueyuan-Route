@@ -1,0 +1,35 @@
+{
+  "format": "eight-direction sprite sheet",
+  "frameWidth": 256,
+  "frameHeight": 256,
+  "background": "transparent",
+  "directions": ["e", "se", "s", "sw", "w", "nw", "n", "ne"],
+  "projection": {
+    "cameraAngle": "oblique top-down",
+    "pitchCompression": 0.58,
+    "directionMode": "eight headings"
+  },
+  "enemies": [
+    {
+      "id": "f86_sabre",
+      "name": "F-86 佩刀",
+      "sheet": "f-86-sabre-8dir.png",
+      "displaySize": [76, 76],
+      "collisionRadius": 22
+    },
+    {
+      "id": "f84_thunderjet",
+      "name": "F-84 雷电喷气",
+      "sheet": "f-84-thunderjet-8dir.png",
+      "displaySize": [80, 80],
+      "collisionRadius": 23
+    },
+    {
+      "id": "b29_superfortress",
+      "name": "B-29 超级堡垒",
+      "sheet": "b-29-superfortress-8dir.png",
+      "displaySize": [112, 112],
+      "collisionRadius": 35
+    }
+  ]
+}
