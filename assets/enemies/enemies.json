@@ -1,0 +1,41 @@
+{
+  "style": {
+    "facing": "east",
+    "background": "transparent",
+    "canvas": [128, 128],
+    "palette": {
+      "ink": "#15243b",
+      "steel": "#b7c8cd",
+      "highlight": "#edf4f1",
+      "glass": "#70d7e6",
+      "alert": "#d65143",
+      "amber": "#f2ad4f"
+    }
+  },
+  "enemies": [
+    {
+      "id": "f86_sabre",
+      "name": "F-86 佩刀",
+      "file": "f-86-sabre.png",
+      "displaySize": [64, 64],
+      "collisionRadius": 21,
+      "silhouette": "后掠翼、机首进气口、黑白识别带"
+    },
+    {
+      "id": "f84_thunderjet",
+      "name": "F-84 雷电喷气",
+      "file": "f-84-thunderjet.png",
+      "displaySize": [68, 68],
+      "collisionRadius": 22,
+      "silhouette": "平直翼、翼尖副油箱、红色机首环"
+    },
+    {
+      "id": "b29_superfortress",
+      "name": "B-29 超级堡垒",
+      "file": "b-29-superfortress.png",
+      "displaySize": [96, 96],
+      "collisionRadius": 34,
+      "silhouette": "四发轰炸机、玻璃机鼻、炮塔与大型尾翼"
+    }
+  ]
+}
