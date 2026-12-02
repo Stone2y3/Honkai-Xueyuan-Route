@@ -1,0 +1,1332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101e27">
+  <meta name="description" content="北航空中求生。驾驶太阳能飞床，穿过折叠后的北航学院路校区。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+  <title>北航空中求生 · 学院路空岛篇</title>
+<script type="text/plain" id="world-bake-source">
+'use strict';
+const Sky={};
+'use strict';
+
+// 像素画工具箱。所有由代码绘制的场景都经由 Pixel 光栅化：
+// 逐像素写入、不做抗锯齿，并用有序抖动（Bayer）把连续的明暗量化成有限色阶，
+// 这样树冠、岩壁、云朵既保留体积感，又有地道的像素艺术颗粒。
+(() => {
+  const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+  const LE=new Uint32Array(new Uint8Array([1,0,0,0]).buffer)[0]===1;
+  const pack=(r,g,b,a=255)=>((a&255)<<24|(b&255)<<16|(g&255)<<8|(r&255))>>>0;
+  const R=c=>c&255,G=c=>c>>>8&255,B=c=>c>>>16&255,A=c=>c>>>24&255;
+
+  // 颜色：接受 '#rgb' '#rrggbb' '#rrggbbaa' 或已打包的 32 位整数。
+  const cache=new Map();
+  function parse(c){
+    if(typeof c==='number') return c>>>0;
+    let v=cache.get(c);
+    if(v===undefined){
+      let s=c.slice(1);
+      if(s.length===3||s.length===4) s=s.split('').map(ch=>ch+ch).join('');
+      const n=parseInt(s,16);
+      v=pack(n>>>16&255,n>>>8&255,n&255,s.length===8?n>>>24&255:255);
+      cache.set(c,v);
+    }
+    return v;
+  }
+  const rampOf=list=>Uint32Array.from(list,parse);
+  const hex=c=>'#'+[R(c),G(c),B(c)].map(v=>v.toString(16).padStart(2,'0')).join('');
+  function mix(a,b,t){t=clamp(t,0,1);return pack(R(a)+(R(b)-R(a))*t|0,G(a)+(G(b)-G(a))*t|0,B(a)+(B(b)-B(a))*t|0,A(a)+(A(b)-A(a))*t|0);}
+  // 明暗：压暗时微微偏蓝、提亮时微微偏暖——像素画常用的色相偏移，比纯缩放更有层次。
+  function tone(c,t,alpha){
+    let r=R(c),g=G(c),b=B(c);
+    if(t<0){const f=1+t;r*=f*.8;g*=f*.85;b*=f*.93;}
+    else if(t>0){t=Math.min(1,t);r+=(255-r)*t;g+=(250-g)*t;b+=(236-b)*t*.82;}
+    return pack(r|0,g|0,b|0,alpha===undefined?A(c):alpha);
+  }
+  const withAlpha=(c,a)=>pack(R(c),G(c),B(c),A(c)*clamp(a,0,1)|0);
+
+  // 有序抖动阈值，返回 0..1。
+  const BAYER4=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+  const BAYER8=(()=>{const m=new Uint8Array(64),r=[0,8,2,10];for(let y=0;y<8;y++)for(let x=0;x<8;x++)m[y*8+x]=BAYER4[(y&3)*4+(x&3)]*4+(y>>2&1)*2+(x>>2&1);return m;})();
+  const bayer=(x,y)=>BAYER4[((y&3)<<2)|(x&3)]/16;
+  const bayerFine=(x,y)=>(BAYER8[((y&7)<<3)|(x&7)]+.5)/64;
+
+  // 色阶：t∈[0,1] 落在相邻两阶之间时按抖动图案取上阶或下阶。
+  function ramp(colors,t,x,y){
+    const n=colors.length-1,v=clamp(t,0,1)*n,i=Math.min(n-1,v|0);
+    return v-i>bayer(x,y)?colors[i+1]:colors[i];
+  }
+
+  // 确定性噪声：同一坐标永远得到同一个值，分块烘焙时相邻格子的纹理才能接上。
+  function hash(x,y,s=0){
+    let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(s|0,2246822519);
+    h=Math.imul(h^(h>>>13),1274126177);
+    return ((h^(h>>>16))>>>0)/4294967296;
+  }
+  const smooth=t=>t*t*(3-2*t);
+  function noise1(x,s=0){
+    const i=Math.floor(x),f=smooth(x-i);
+    return hash(i,0,s)*(1-f)+hash(i+1,0,s)*f;
+  }
+  function noise2(x,y,s=0){
+    const i=Math.floor(x),j=Math.floor(y),fx=smooth(x-i),fy=smooth(y-j);
+    const a=hash(i,j,s)*(1-fx)+hash(i+1,j,s)*fx,b=hash(i,j+1,s)*(1-fx)+hash(i+1,j+1,s)*fx;
+    return a*(1-fy)+b*fy;
+  }
+
+  // 像素画布。坐标一律是绝对像素坐标，(ox,oy) 是左上角的绝对坐标，越界自动裁剪。
+  class Buf{
+    constructor(w,h,ox=0,oy=0){
+      this.w=w;this.h=h;this.ox=ox;this.oy=oy;
+      this.d=new Uint32Array(w*h);
+    }
+    has(x,y){x-=this.ox;y-=this.oy;return x>=0&&y>=0&&x<this.w&&y<this.h;}
+    set(x,y,c){x-=this.ox;y-=this.oy;if(x>=0&&y>=0&&x<this.w&&y<this.h)this.d[y*this.w+x]=c;}
+    get(x,y){x-=this.ox;y-=this.oy;return x<0||y<0||x>=this.w||y>=this.h?0:this.d[y*this.w+x];}
+    rect(x,y,w,h,c){
+      c=parse(c);
+      const x0=Math.max(Math.round(x),this.ox),y0=Math.max(Math.round(y),this.oy);
+      const x1=Math.min(Math.round(x+w),this.ox+this.w),y1=Math.min(Math.round(y+h),this.oy+this.h);
+      // 裁剪后必须逐行判断：若 x1<x0，负的结束下标会被 fill() 当成“从末尾倒数”，把整块画布涂满。
+      if(x1<=x0||y1<=y0)return this;
+      for(let yy=y0;yy<y1;yy++)this.d.fill(c,(yy-this.oy)*this.w+(x0-this.ox),(yy-this.oy)*this.w+(x1-this.ox));
+      return this;
+    }
+    clear(x,y,w,h){return this.rect(x,y,w,h,0);}
+    hline(x0,x1,y,c){
+      c=parse(c);const yy=y-this.oy;if(yy<0||yy>=this.h)return this;
+      const a=Math.max(Math.round(Math.min(x0,x1)),this.ox),b=Math.min(Math.round(Math.max(x0,x1))+1,this.ox+this.w);
+      if(b>a)this.d.fill(c,yy*this.w+(a-this.ox),yy*this.w+(b-this.ox));
+      return this;
+    }
+    vline(x,y0,y1,c){
+      c=parse(c);const xx=x-this.ox;if(xx<0||xx>=this.w)return this;
+      const a=Math.max(Math.round(Math.min(y0,y1)),this.oy),b=Math.min(Math.round(Math.max(y0,y1))+1,this.oy+this.h);
+      for(let yy=a;yy<b;yy++)this.d[(yy-this.oy)*this.w+xx]=c;
+      return this;
+    }
+    frame(x,y,w,h,c){x=Math.round(x);y=Math.round(y);w=Math.round(w);h=Math.round(h);
+      this.hline(x,x+w-1,y,c);this.hline(x,x+w-1,y+h-1,c);this.vline(x,y,y+h-1,c);this.vline(x+w-1,y,y+h-1,c);return this;}
+    // 直角边改成像素画的阶梯圆角。
+    round(x,y,w,h,r,c){
+      const o=this.ox,t=this.oy,d=this.d;
+      for(let yy=Math.max(Math.round(y),t);yy<Math.min(Math.round(y+h),t+this.h);yy++){
+        // 按行中心到圆角的距离算内缩：顶行不会整行被削掉，阶梯更接近圆弧。
+        const dy=yy<y+r?y+r-yy-.5:yy>y+h-r-1?yy-(y+h-r-1)-.5:0;
+        const inset=dy?Math.round(r-Math.sqrt(r*r-dy*dy)):0;
+        const a=Math.max(Math.round(x)+inset,o),b=Math.min(Math.round(x+w)-inset,o+this.w);
+        if(b>a)d.fill(parse(c),(yy-t)*this.w+(a-o),(yy-t)*this.w+(b-o));
+      }
+      return this;
+    }
+    line(x0,y0,x1,y1,c,thick=1){
+      c=parse(c);
+      x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);
+      const dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;
+      let err=dx+dy,off=Math.floor((thick-1)/2);
+      for(let n=0;n<20000;n++){
+        for(let k=0;k<thick;k++)this.set(x0,y0-off+k,c);
+        if(x0===x1&&y0===y1)break;
+        const e=err*2;
+        if(e>=dy){err+=dy;x0+=sx;}
+        if(e<=dx){err+=dx;y0+=sy;}
+      }
+      return this;
+    }
+    polyline(points,c,thick=1,closed=false){
+      for(let i=1;i<points.length;i++)this.line(points[i-1][0],points[i-1][1],points[i][0],points[i][1],c,thick);
+      if(closed&&points.length>2)this.line(points[points.length-1][0],points[points.length-1][1],points[0][0],points[0][1],c,thick);
+      return this;
+    }
+    ellipse(cx,cy,rx,ry,c){
+      c=parse(c);
+      rx=Math.max(1,Math.round(rx));ry=Math.max(1,Math.round(ry));
+      for(let dy=-ry;dy<ry;dy++){
+        const u=(dy+.5)/ry,k=Math.floor(rx*Math.sqrt(Math.max(0,1-u*u))+.5);
+        this.hline(Math.round(cx)-k,Math.round(cx)+k,Math.round(cy)+dy,c);
+      }
+      return this;
+    }
+    // 扫描线多边形填充，像素画的斜边是干净的 1:1 阶梯。
+    poly(points,c){
+      c=parse(c);
+      let y0=Infinity,y1=-Infinity;
+      for(const p of points){y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);}
+      y0=Math.max(Math.round(y0),this.oy);y1=Math.min(Math.round(y1),this.oy+this.h);
+      const xs=[];
+      for(let y=y0;y<y1;y++){
+        const yc=y+.5;xs.length=0;
+        for(let i=0,j=points.length-1;i<points.length;j=i++){
+          const a=points[j],b=points[i];
+          if((a[1]<=yc&&b[1]>yc)||(b[1]<=yc&&a[1]>yc))xs.push(a[0]+(yc-a[1])*(b[0]-a[0])/(b[1]-a[1]));
+        }
+        xs.sort((p,q)=>p-q);
+        for(let i=0;i+1<xs.length;i+=2){
+          const a=Math.max(Math.round(xs[i]),this.ox),b=Math.min(Math.round(xs[i+1]),this.ox+this.w);
+          if(b>a)this.d.fill(c,(y-this.oy)*this.w+(a-this.ox),(y-this.oy)*this.w+(b-this.ox));
+        }
+      }
+      return this;
+    }
+    // 逐像素上色：fn(x,y) 返回颜色，返回 0 表示保持透明。
+    each(x0,y0,x1,y1,fn){
+      const a=Math.max(Math.round(x0),this.ox),b=Math.min(Math.round(x1),this.ox+this.w);
+      const t=Math.max(Math.round(y0),this.oy),u=Math.min(Math.round(y1),this.oy+this.h);
+      for(let y=t;y<u;y++){
+        const row=(y-this.oy)*this.w+(a-this.ox);
+        for(let x=a;x<b;x++){const c=fn(x,y);if(c)this.d[row+x-a]=c;}
+      }
+      return this;
+    }
+    dither(x,y,w,h,c,level){
+      c=parse(c);
+      const a=Math.max(Math.round(x),this.ox),b=Math.min(Math.round(x+w),this.ox+this.w);
+      const t=Math.max(Math.round(y),this.oy),u=Math.min(Math.round(y+h),this.oy+this.h);
+      for(let yy=t;yy<u;yy++)for(let xx=a;xx<b;xx++)if(bayer(xx,yy)<level)this.d[(yy-this.oy)*this.w+(xx-this.ox)]=c;
+      return this;
+    }
+    // 量化渐变：两端颜色之间按抖动过渡，像素画的“平滑”渐变。
+    gradient(x,y,w,h,c0,c1,vertical=true){
+      c0=parse(c0);c1=parse(c1);
+      const a=Math.max(Math.round(x),this.ox),b=Math.min(Math.round(x+w),this.ox+this.w);
+      const t=Math.max(Math.round(y),this.oy),u=Math.min(Math.round(y+h),this.oy+this.h);
+      for(let yy=t;yy<u;yy++)for(let xx=a;xx<b;xx++){
+        let f=vertical?(yy-y)/Math.max(1,h):(xx-x)/Math.max(1,w);
+        f=clamp(f,0,1);
+        this.d[(yy-this.oy)*this.w+(xx-this.ox)]=f>bayer(xx,yy)?c1:c0;
+      }
+      return this;
+    }
+    // 把另一块画布的非透明像素盖到 (dx,dy) 处（src 坐标从 0 开始）。
+    stamp(src,dx,dy){
+      dx=Math.round(dx);dy=Math.round(dy);            // 小数下标写入类型化数组会被静默忽略
+      const o=this.ox,t=this.oy;
+      const x0=Math.max(0,o-dx),y0=Math.max(0,t-dy);
+      const x1=Math.min(src.w,o+this.w-dx),y1=Math.min(src.h,t+this.h-dy);
+      for(let y=y0;y<y1;y++){
+        const from=y*src.w+x0,to=(y+dy-t)*this.w+(x0+dx-o);
+        for(let x=x0;x<x1;x++){const c=src.d[from+x-x0];if(c)this.d[to+x-x0]=c;}
+      }
+      return this;
+    }
+    rgba(){
+      const out=new Uint8ClampedArray(this.w*this.h*4),v=new Uint32Array(out.buffer),d=this.d;
+      if(LE)v.set(d);
+      else for(let i=0;i<d.length;i++)v[i]=(d[i]&255)<<24|(d[i]>>>8&255)<<16|(d[i]>>>16&255)<<8|d[i]>>>24;
+      return out;
+    }
+    toCanvas(){
+      const canvas=document.createElement('canvas');
+      canvas.width=this.w;canvas.height=this.h;
+      const ctx=canvas.getContext('2d');
+      const image=ctx.createImageData(this.w,this.h);
+      new Uint8ClampedArray(image.data.buffer).set(this.rgba());
+      ctx.putImageData(image,0,0);
+      return canvas;
+    }
+  }
+
+  // 给一块已画好的图加 1 像素描边：color(相邻像素颜色) 返回描边色，可做“随填充变深”的选择性描边。
+  function outline(layer,color){
+    const {w,h,d}=layer,out=new Uint32Array(d);
+    const pick=(x,y)=>{
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        if(!dx&&!dy)continue;
+        const c=layer.get(x+dx,y+dy);
+        if(c)return color(c);
+      }
+      return 0;
+    };
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(!out[y*w+x]){const c=pick(x+layer.ox,y+layer.oy);if(c)out[y*w+x]=c;}
+    d.set(out);
+    return layer;
+  }
+
+  // 带体积感的小球体：按法线计算受光，再量化到色阶并抖动。树冠、云团、石头都靠它。
+  function blob(layer,cx,cy,rx,ry,colors,opt={}){
+    const lx=opt.light?opt.light[0]:-.55,ly=opt.light?opt.light[1]:-.7,lz=opt.flat?0:.55,gain=opt.gain||1,base=opt.base===undefined?.5:opt.base;
+    const rx2=rx*rx,ry2=ry*ry;
+    layer.each(cx-rx,cy-ry,cx+rx+1,cy+ry+1,(x,y)=>{
+      const nx=(x+.5-cx)/rx,ny=(y+.5-cy)/ry,q=nx*nx+ny*ny;
+      if(q>1)return 0;
+      const nz=Math.sqrt(1-q);
+      const lit=nx*lx+ny*ly+nz*lz;
+      return ramp(colors,base+(lit-(lx*.5+ly*.5+lz))*gain*.5,x,y);
+    });
+    return layer;
+  }
+
+  Sky.Pixel={Buf,outline,blob,parse,ramp,rampOf,hex,mix,tone,withAlpha,bayer,bayerFine,hash,noise1,noise2,clamp,R,G,B,A};
+})();
+
+'use strict';
+
+// 像素道具库。每个道具都先用色阶 + 抖动画出体积，再整体描边：
+// 轮廓清楚、明暗有层次，是地道的像素艺术品画法，而不是几块平涂的矩形。
+(() => {
+  const {Buf,outline,blob,rampOf,tone,hash,noise2,bayer,withAlpha,parse}=Sky.Pixel;
+  const cache=new Map();
+  function memo(key,make){let v=cache.get(key);if(!v){v=make();cache.set(key,v);}return v;}
+  // 把像素画布转成可 drawImage 的画布（按名字缓存）。
+  function sprite(name,make){
+    return memo('canvas:'+name,()=>memo(name,make).toCanvas());
+  }
+  // 岛下投影：两团抖动边的椭圆，绘制时按岛宽拉伸。
+  function groundShadow(){
+    return memo('groundShadow',()=>{
+      const l=new Buf(96,34,0,0);
+      shadow(l,46,16,40,11,.32);shadow(l,66,20,26,9,.26);
+      return l;
+    });
+  }
+  const INK='#22395a',SKY_INK='#17355a';
+
+  // 地面投影：实心椭圆，外圈用抖动过渡，比硬边柔和又保留像素颗粒。
+  function shadow(b,cx,cy,rx,ry,alpha=.3){
+    const core=withAlpha(parse(SKY_INK),alpha),rim=withAlpha(parse(SKY_INK),alpha*.45);
+    b.each(cx-rx-2,cy-ry-2,cx+rx+2,cy+ry+2,(x,y)=>{
+      const nx=(x+.5-cx)/rx,ny=(y+.5-cy)/ry,d=nx*nx+ny*ny;
+      if(d>1.2)return 0;
+      if(d>1)return bayer(x,y)<(1.2-d)/.2?rim:0;
+      return core;
+    });
+  }
+
+  // 一团云：几个扁球叠在一起，底部用阴影色压出体积，用于云层贴图和空中补给箱下的云托。
+  function cloud(L,cx,cy,w,h,colors,seed=0){
+    const puffs=[[0,.08,.34],[.3,.22,.24],[-.3,.24,.24],[.16,-.16,.26],[-.17,-.14,.27],[0,-.3,.22],[.42,.05,.17],[-.42,.08,.17]];
+    for(const [px,py,pr] of puffs){
+      const j=hash(seed,(px*31+py*17)*100|0);
+      blob(L,cx+px*w*(.9+j*.2),cy+py*h,pr*w*(.92+hash(seed,px*97|0)*.2),pr*w*.62,colors,{gain:1.05,base:.56});
+    }
+    return L;
+  }
+  const CLOUD_FAR=rampOf(['#b4cdeb','#cfe2f7','#eaf4fd','#ffffff']);
+  const CLOUD_NEAR=rampOf(['#a9c7e8','#c9def5','#e9f4fd','#ffffff']);
+
+  const TREES=[
+    rampOf(['#1f5a45','#2f7d5b','#46996d','#62b583','#86cf9e','#aee6bc']),
+    rampOf(['#2a5f3f','#4b8a4f','#6aa95e','#8cc273','#b0d98c','#d6edb0']),
+    rampOf(['#1d5550','#2a7570','#3f9187','#5aac9c','#7fc7b3','#aee4d0']),
+  ];
+  // 树：树干在后，树冠是 7 团受光的小球叠成的簇，最后统一描边并撒上叶片颗粒。
+  // 树只按（大小, 6 种形态）缓存成精灵，整片树林只需画几次，之后全是贴图。
+  function tree(b,x,y,s,seed){
+    s=Math.max(9,Math.round(s));
+    const variant=Math.abs(seed|0)%6;
+    const L=memo('tree:'+s+':'+variant,()=>treeSprite(s,variant));
+    b.stamp(L,x-(L.w>>1),y-(L.h-1));
+  }
+  function treeSprite(s,variant){
+    const seed=variant*17+3;
+    const pal=TREES[variant%TREES.length],level=new Map([...pal].map((c,i)=>[c,i]));
+    const w=Math.ceil(s*2.9+2),h=Math.ceil(s*2.5+2),cx=Math.floor(w/2),base=h-1;
+    const L=new Buf(w,h);
+    const tw=Math.max(3,Math.round(s*.26)),tx0=cx-(tw>>1),trunkTop=base-Math.round(s*.95);
+    for(let ty=trunkTop;ty<=base;ty++)for(let k=-1;k<=tw;k++){
+      if(ty<base-1&&(k<0||k>=tw))continue;               // 根部外扩一格
+      const shade=k===0?'#9a7450':k===tw-1?'#4a3222':hash(k,ty,seed)<.3?'#5a3f2b':'#6e4c33';
+      L.set(tx0+k,ty,parse(shade));
+    }
+    const lobes=[[0,-1.95,.4],[-.52,-1.55,.52],[.5,-1.58,.52],[-.7,-1.0,.5],[.7,-1.02,.5],[0,-.6,.56],[0,-1.15,.8]];
+    const j1=hash(seed,1)-.5,j2=hash(seed,2)-.5;
+    for(const [lx,ly,lr] of lobes){
+      const r=lr*s*(.92+hash(seed,(lx*7+ly*3)*100|0)*.16);
+      blob(L,cx+(lx+j1*.3)*s,base+(ly+j2*.2)*s,r,r*.88,pal,{gain:1.3,base:.52});
+    }
+    outline(L,()=>pal[0]);
+    // 叶簇：低频噪声分出成团的受光面与背光面，再撒零星的亮叶和暗叶。
+    L.each(0,0,w,h,(px,py)=>{
+      const c=L.get(px,py),i=level.get(c);
+      if(i===undefined||i===0)return 0;
+      const n=noise2(px*.2,py*.2,seed)+(bayer(px,py)-.5)*.16,r=hash(px,py,seed+9);
+      if(n<.38)return pal[Math.max(1,i-1)];
+      if(n>.66)return pal[Math.min(pal.length-1,i+1)];
+      return r<.07?pal[Math.min(pal.length-1,i+1)]:r>.93?pal[Math.max(1,i-1)]:0;
+    });
+    return L;
+  }
+
+  // 路灯：灯柱带一侧高光，灯头下方用抖动撒一点暖光。
+  function lamp(b,x,y){
+    const L=memo('lamp',()=>{
+      const l=new Buf(17,30),post=parse('#3b5578'),shine=parse('#ffd88f');
+      l.rect(3,27,7,2,'#3b5578');l.rect(4,26,5,1,'#2f4463');
+      l.rect(6,7,2,20,'#3b5578');l.vline(6,8,26,'#9db7d1');
+      l.rect(7,6,7,2,'#3b5578');l.set(7,7,'#9db7d1');
+      l.rect(10,8,7,6,'#2f4a6e');l.rect(11,9,5,4,'#ffd88f');l.hline(11,15,9,'#fff3cf');
+      l.dither(10,14,7,2,withAlpha(shine,.42),.5);
+      outline(l,()=>parse(INK));
+      return l;
+    });
+    b.stamp(L,x-6,y-28);
+  }
+
+  const INK_RGB=parse(INK);
+  // 补给箱：顶面亮、正面暗，四角铆钉，中间一块按资源类型上色的标签。
+  const CRATE={w:33,h:29};
+  const ICON={
+    plastic(l){l.rect(15,15,3,1,'#eaf6ff');l.rect(14,16,5,5,'#eaf6ff');l.rect(14,17,1,4,'#9bdbd6');},
+    metal(l){l.rect(15,16,5,5,'#dfe8f0');l.rect(14,17,7,3,'#dfe8f0');l.rect(16,18,2,2,'#5b7694');},
+    circuit(l){l.rect(14,16,7,5,'#3f8f63');l.rect(16,17,3,3,'#8fd19f');for(const k of [0,2,4,6])l.set(14+k,15,'#ffd88f'),l.set(14+k,21,'#ffd88f');},
+    ticket(l){l.rect(14,17,9,3,'#fff6e2');for(let k=15;k<22;k+=2)l.set(k,18,'#c98b3f');},
+    food(l){l.rect(15,16,5,5,'#e26a63');l.rect(16,15,3,1,'#e26a63');l.set(18,14,'#5fae7c');l.set(16,17,'#f6b0a8');},
+    energy(l){l.rect(17,15,2,2,'#fff6bf');l.rect(16,17,3,2,'#fff6bf');l.rect(15,19,4,2,'#fff6bf');l.rect(17,17,1,4,'#92e6ff');},
+    item(l){l.rect(16,15,3,1,'#f6e6ff');l.rect(14,16,7,3,'#d8b6e9');l.rect(16,19,3,2,'#d8b6e9');l.set(17,15,'#ffffff');},
+  };
+  function crate(type){
+    return memo('crate:'+type,()=>{
+      const L=new Buf(CRATE.w,CRATE.h);
+      L.round(0,3,CRATE.w,CRATE.h-3,3,'#c3d6e8');
+      L.rect(1,4,CRATE.w-2,7,'#e6eff8');L.hline(1,CRATE.w-2,11,'#9fb8d0');L.hline(2,CRATE.w-3,4,'#ffffff');
+      L.rect(1,24,CRATE.w-2,2,'#a9c0d6');
+      for(const rx of [3,CRATE.w-4])for(const ry of [6,23])L.set(rx,ry,'#6f8fae');
+      const color=(Sky.resources&&Sky.resources[type]&&Sky.resources[type].color)||'#8fc0f2';
+      L.rect(12,13,13,10,'#1f3f66');L.rect(13,14,11,8,color);
+      (ICON[type]||ICON.item)(L);
+      outline(L,()=>INK_RGB);
+      return L;
+    });
+  }
+  function pickup(b,type,x,y,air){
+    if(air){const p=puff();b.stamp(p,x-(p.w>>1),y+6);}
+    const c=crate(type);b.stamp(c,x-(c.w>>1),y-c.h);
+  }
+  function puff(){
+    return memo('puff',()=>{
+      const L=new Buf(27,11);cloud(L,13,6,27,12,CLOUD_NEAR,3);return L;
+    });
+  }
+
+  // 门：门框、玻璃、门把手，门楣上一块按状态上色的指示牌（缺卡 / 目标 / 普通）。
+  function door(color){
+    return memo('door:'+color,()=>{
+      const L=new Buf(27,31);
+      L.rect(8,1,11,6,'#16324f');L.rect(9,2,9,4,color);
+      L.round(0,7,27,24,3,'#2f4a6e');L.round(3,10,21,21,2,'#16324f');
+      L.rect(6,13,15,7,'#9fd0f5');L.hline(6,20,13,'#d6ecfc');L.set(8,15,'#ffffff');
+      L.rect(6,22,15,7,'#2a5f92');L.rect(6,22,15,1,'#4a8fc0');
+      L.rect(19,24,2,3,'#ffd88f');L.rect(0,29,27,2,'#6f8fae');
+      outline(L,()=>INK_RGB);
+      return L;
+    });
+  }
+
+  function card(){
+    return memo('card',()=>{
+      const L=new Buf(24,33);
+      L.round(0,0,24,33,3,'#f6f1e2');
+      L.rect(1,1,22,5,'#e26a63');L.rect(1,27,22,5,'#e26a63');
+      L.hline(1,22,1,'#f08c86');L.hline(1,22,2,'#f08c86');
+      L.poly([[12,11],[18,17],[12,23],[6,17]],'#3f3b47');L.set(11,15,'#ffffff');
+      outline(L,()=>INK_RGB);
+      return L;
+    });
+  }
+  function pencil(){
+    return memo('pencil',()=>{
+      const L=new Buf(49,12);
+      L.rect(9,3,26,6,'#e2a93f');L.rect(9,4,26,2,'#f8dd9a');L.rect(9,8,26,1,'#b97d2a');
+      L.rect(6,3,3,6,'#9aa39a');L.rect(7,3,1,6,'#dfe5e0');
+      L.rect(1,3,5,6,'#df8f8f');L.rect(1,4,5,1,'#f6c0c0');
+      L.poly([[35,3],[45,6],[35,9]],'#e8cfa0');L.poly([[43,5],[46,6],[43,7]],'#342f2c');
+      outline(L,()=>INK_RGB);
+      return L;
+    });
+  }
+  function bag(){
+    return memo('bag',()=>{
+      const L=new Buf(46,46);
+      L.rect(10,7,6,9,'#6f4a33');L.rect(30,7,6,9,'#6f4a33');
+      L.round(5,13,36,31,7,'#a9744f');L.rect(5,13,36,10,'#8d5f42');L.hline(7,38,13,'#c89268');
+      L.rect(5,13,3,30,'#7a4e35');L.rect(38,13,3,30,'#7a4e35');
+      L.round(14,27,18,14,3,'#e0c39c');L.rect(14,27,18,3,'#c89c74');L.rect(21,30,4,3,'#6f4a33');
+      outline(L,()=>parse('#3a2518'));
+      return L;
+    });
+  }
+
+  // 门卫室：两根蓝白门柱带灯罩，中间一道红白栏杆，后面一间小值室。
+  function gatehouse(b,cx,by,w=110){
+    const L=memo('gatehouse:'+w,()=>{
+      const h=Math.round(w*.74),l=new Buf(w+2,h+2),x0=1,y0=1,pw=Math.round(w*.2);
+      // 值室
+      const bw=Math.round(w*.34),bx=x0+Math.round(w*.22),byy=y0+Math.round(h*.44),bh=Math.round(h*.4);
+      l.rect(bx,byy,bw,bh,'#c3d6e8');l.rect(bx,byy,bw,Math.max(3,Math.round(h*.06)),'#3f6f9f');l.hline(bx,bx+bw-1,byy,'#8fc0f2');
+      l.rect(bx+Math.round(bw*.16),byy+Math.round(h*.14),Math.round(bw*.5),Math.round(h*.2),'#16324f');
+      l.rect(bx+Math.round(bw*.16)+1,byy+Math.round(h*.14)+1,Math.round(bw*.5)-2,Math.round(h*.2)-2,'#9fd0f5');
+      l.hline(bx+Math.round(bw*.16)+1,bx+Math.round(bw*.66)-1,byy+Math.round(h*.14)+1,'#d6ecfc');
+      // 栏杆
+      const ay=y0+Math.round(h*.66),ax=x0+pw+2,aw=w-2*pw-4,sh=Math.max(4,Math.round(aw/12));
+      for(let k=0;k*sh<aw;k++)l.rect(ax+k*sh,ay,Math.min(sh,aw-k*sh),Math.round(h*.07),k%2?'#e26a63':'#ffffff');
+      l.hline(ax,ax+aw-1,ay,'#8c3f3a');
+      // 门柱
+      for(const px of [x0,x0+w-pw]){
+        const py=y0+Math.round(h*.4),ph=h-Math.round(h*.4),sw=Math.max(2,Math.round(pw*.25));
+        l.rect(px,py,pw,ph,'#dfeaf5');l.rect(px+pw-sw,py,sw,ph,'#b9cde0');
+        for(let r=Math.round(h*.08);r<ph-2;r+=Math.max(3,Math.round(h*.07)))l.hline(px+1,px+pw-sw-1,py+r,'#a9c0d6');
+        l.rect(px-2,py-Math.round(h*.08),pw+4,Math.round(h*.08),'#2f5f92');l.hline(px-2,px+pw+1,py-Math.round(h*.08),'#8fc0f2');
+        const lw=Math.round(pw*.5);
+        l.rect(px+(pw-lw>>1),py-Math.round(h*.2),lw,Math.round(h*.12)+1,'#16324f');
+        l.rect(px+(pw-lw>>1)+1,py-Math.round(h*.2)+1,lw-2,Math.round(h*.12)-1,'#ffd88f');
+      }
+      outline(l,()=>INK_RGB);
+      return l;
+    });
+    b.stamp(L,cx-(w>>1)-1,by-L.h+2);
+  }
+
+  // 广场纪念碑：三层石台 + 一座带钟面的塔；另一侧是基座上的后掠翼雕塑。
+  function tower(b,cx,by){
+    const L=memo('tower',()=>{
+      const l=new Buf(46,76),x0=3,y0=2;
+      l.rect(x0+14,y0,14,10,'#3f6f9f');l.rect(x0+19,y0-0,4,4,'#8fc0f2');
+      l.rect(x0+10,y0+10,22,4,'#1f3f66');
+      l.rect(x0+8,y0+14,26,16,'#dfeaf5');l.rect(x0+29,y0+14,5,16,'#b9cde0');
+      l.rect(x0+13,y0+18,6,7,'#9fd0f5');l.rect(x0+23,y0+18,6,7,'#9fd0f5');
+      l.rect(x0+6,y0+30,30,5,'#2f5f92');l.rect(x0+6,y0+30,30,1,'#8fc0f2');
+      l.rect(x0+4,y0+35,34,32,'#eaf2fa');l.rect(x0+32,y0+35,6,32,'#b9cde0');
+      // 钟面
+      l.ellipse(x0+21,y0+46,7,7,'#1f3f66');l.ellipse(x0+21,y0+46,6,6,'#ffffff');
+      l.vline(x0+21,y0+42,y0+46,'#1f3f66');l.hline(x0+21,x0+24,y0+46,'#1f3f66');
+      l.rect(x0+9,y0+56,6,9,'#2f5f92');l.rect(x0+27,y0+56,6,9,'#2f5f92');
+      l.rect(x0+2,y0+67,38,5,'#2f5f92');l.rect(x0+2,y0+67,38,1,'#8fc0f2');
+      outline(l,()=>INK_RGB);
+      return l;
+    });
+    b.stamp(L,cx-26,by-72);
+  }
+  function monument(b,cx,by){
+    const L=memo('monument',()=>{
+      const l=new Buf(86,62),x0=4,y0=1;
+      // 雕塑：后掠翼的飞机造型
+      l.rect(x0+38,y0+30,5,12,'#8fb0c8');l.rect(x0+38,y0+30,1,12,'#d6e6f2');
+      l.poly([[x0+6,y0+18],[x0+58,y0+18],[x0+70,y0+22],[x0+58,y0+26],[x0+6,y0+26]],'#1f5fd0');
+      l.poly([[x0+22,y0+26],[x0+44,y0+26],[x0+54,y0+42],[x0+40,y0+42]],'#2f7fd6');
+      l.poly([[x0+6,y0+18],[x0+30,y0+18],[x0+24,y0+8],[x0+14,y0+10]],'#2f7fd6');
+      l.poly([[x0+8,y0+18],[x0+56,y0+18],[x0+66,y0+21],[x0+56,y0+22],[x0+8,y0+22]],'#8fc0f2');
+      // 三层石台
+      l.rect(x0+2,y0+42,78,8,'#c9dbeb');l.rect(x0+2,y0+42,78,1,'#ffffff');l.rect(x0+70,y0+42,10,8,'#a9c0d6');
+      l.rect(x0+11,y0+36,60,7,'#dfeaf5');l.rect(x0+11,y0+36,60,1,'#ffffff');l.rect(x0+64,y0+36,7,7,'#b9cde0');
+      outline(l,()=>INK_RGB);
+      return l;
+    });
+    b.stamp(L,cx-46,by-58);
+  }
+
+  // 天空：分层色带 + 抖动过渡的渐变，带日轮与光晕（storm 为风暴配色）。
+  function sky(storm){
+    return memo('sky:'+!!storm,()=>{
+      const W=640,H=360,b=new Buf(W,H,0,0);
+      const bands=storm?['#4f6a94','#5c779f','#6b86ab','#7c95b6','#8ea4c1','#a2b3ca','#b6c3d4','#c9d3de']
+        :['#4a90dc','#5c9fe3','#6fadea','#80bcef','#93c9f4','#a7d6f8','#bde2fb','#d3edfe'];
+      const rgb=bands.map(parse);
+      for(let y=0;y<H;y++){
+        const t=y/(H-1)*(bands.length-1),i=Math.min(bands.length-2,Math.floor(t)),f=t-i;
+        for(let x=0;x<W;x++)b.d[y*W+x]=f>(Sky.Pixel.bayerFine(x,y)-.5)*.02+.5?rgb[i+1]:rgb[i];
+      }
+      if(!storm){
+        const cx=112,cy=35;
+        b.each(cx-60,cy-60,cx+60,cy+60,(x,y)=>{
+          const d=Math.hypot(x-cx,y-cy);
+          if(d<9)return parse('#fffbe6');
+          if(d<11)return parse('#fff0bd');
+          if(d<15)return Sky.Pixel.bayer(x,y)<(15-d)/4?parse('#fff0bd'):0;
+          if(d<58)return Sky.Pixel.bayerFine(x,y)<((58-d)/58)**2*.55?parse('#ffffff'):0;
+          return 0;
+        });
+      }
+      return b;
+    });
+  }
+  // 云贴图：几团受光的扁球叠成积云，底部压平并带阴影。
+  function cloudTexture(seed,far){
+    return memo('cloud:'+(far?'f':'n')+seed,()=>{
+      const W=far?96:192,H=far?33:66,b=new Buf(W,H,0,0),r=far?CLOUD_FAR:CLOUD_NEAR;
+      cloud(b,W/2,H*.56,W*1.0,H*1.1,r,seed);
+      // 底部压平 + 底边阴影
+      for(let y=Math.round(H*.8);y<H;y++)for(let x=0;x<W;x++)b.d[y*W+x]=0;
+      for(let x=0;x<W;x++){
+        const y=Math.round(H*.8)-1,k=y*W+x;
+        if(b.d[k])b.d[k]=r[1];
+      }
+      return b;
+    });
+  }
+
+  // Boss 停机坪：混凝土甲板、黄黑警示边、中央白色圆圈与大号 H、四角标线。
+  function helipad(){
+    return memo('helipad',()=>{
+      const T=3,W=416*T,H=237*T,l=new Buf(W,H,0,0),deck=parse('#b7c7d8'),grout=parse('#a3b5c9'),tile=16*T;
+      l.rect(0,0,W,H,INK_RGB);
+      l.rect(1,1,W-2,H-2,parse('#8fa8c2'));
+      l.rect(2,2,W-4,H-4,deck);
+      l.each(2,2,W-2,H-2,(x,y)=>{
+        if(x%tile===0||y%tile===0)return grout;
+        const hv=hash(x,y,77);
+        return hv<.012?tone(deck,-.06):hv>.988?tone(deck,.05):deck;
+      });
+      // 边线：黄色警示块
+      for(let x=8*T;x<W-12*T;x+=19*T){l.rect(x,4*T,9*T,2*T,parse('#ffd88f'));l.rect(x,H-6*T,9*T,2*T,parse('#ffd88f'));}
+      for(let y=13*T;y<H-15*T;y+=19*T){l.rect(4*T,y,2*T,9*T,parse('#ffd88f'));l.rect(W-6*T,y,2*T,9*T,parse('#ffd88f'));}
+      // 中央圆圈 + H
+      const cx=W/2,cy=H/2,r=66*T,white=parse('#eef5fb');
+      l.ellipse(cx,cy,r,r,white);l.ellipse(cx,cy,r-3*T,r-3*T,deck);
+      l.each(cx-r-2,cy-r-2,cx+r+2,cy+r+2,(x,y)=>{const d=Math.hypot(x-cx,y-cy);return d>r+1.5*T&&d<r+3*T&&hash(x,y,5)<.5?withAlpha(white,.5):0;});
+      const bw=8*T,bh=48*T,gap=22*T;
+      l.rect(cx-gap-bw,cy-bh/2,bw,bh,white);l.rect(cx+gap,cy-bh/2,bw,bh,white);l.rect(cx-gap,cy-bh*.18,gap*2,bh*.36,white);
+      // 四角 L 形标线
+      for(const [sx,sy] of [[1,1],[-1,1],[1,-1],[-1,-1]]){
+        const x=sx>0?10*T:W-10*T-24*T,y=sy>0?10*T:H-10*T-24*T;
+        l.rect(x,sy>0?y:y+22*T,24*T,2*T,white);l.rect(sx>0?x:x+22*T,y,2*T,24*T,white);
+      }
+      return l;
+    });
+  }
+
+  // 轰炸机：俯视像素画，机头朝上（−y），绘制时按速度方向旋转。
+  function bomber(hit){
+    return memo('bomber:'+!!hit,()=>{
+      const W=204,H=156,l=new Buf(W,H,0,0),cx=102;
+      const body=parse('#6f8fb8'),mid=parse('#4a6a96'),dark=parse('#35507a'),stripe=parse('#e26a63'),white=parse('#eaf2fa');
+      const paint=(pts,c)=>l.poly(pts,c);
+      // 机翼（后掠）
+      for(const q of [-1,1]){
+        const X=v=>cx+q*v;
+        paint([[X(10),44],[X(96),92],[X(96),106],[X(10),86]],mid);
+        paint([[X(10),44],[X(96),92],[X(96),97],[X(10),60]],body);
+        paint([[X(62),84],[X(96),100],[X(96),106],[X(62),96]],dark);
+        paint([[X(10),128],[X(52),144],[X(52),152],[X(10),148]],mid);
+        paint([[X(10),128],[X(52),144],[X(52),147],[X(10),140]],body);
+        // 发动机短舱与螺旋桨
+        for(const ex of [30,62]){
+          const x=X(ex)-5;
+          l.rect(x,70,10,26,dark);l.rect(x+1,70,8,24,mid);l.rect(x+2,70,3,24,body);
+          l.rect(x-1,68,12,3,stripe);
+          l.rect(x+4,64,2,4,white);
+          l.hline(x-6,x+16,63,hit?white:parse('#dfe8f0'));
+        }
+        // 垂尾
+        const X2=X(40);
+        l.rect(X2-2,120,6,26,dark);l.rect(X2-1,120,3,24,mid);l.hline(X2-1,X2+1,120,body);
+      }
+      // 机身
+      paint([[cx-10,44],[cx-8,12],[cx-4,2],[cx+4,2],[cx+8,12],[cx+10,44],[cx+13,84],[cx+13,150],[cx-13,150],[cx-13,84]],mid);
+      paint([[cx-10,44],[cx-8,12],[cx-4,2],[cx-1,2],[cx-4,12],[cx-6,44],[cx-9,84],[cx-9,150],[cx-13,150],[cx-13,84]],body);
+      paint([[cx+6,44],[cx+10,44],[cx+13,84],[cx+13,150],[cx+9,150],[cx+9,84]],dark);
+      // 座舱玻璃
+      l.rect(cx-5,22,10,18,'#16324f');l.rect(cx-4,23,8,16,parse('#7fb3dc'));l.rect(cx-4,23,4,16,parse('#a9d4f2'));
+      l.hline(cx-3,cx+2,25,white);
+      // 机头与机尾标识
+      l.rect(cx-6,6,12,4,stripe);l.rect(cx-4,136,8,4,stripe);
+      l.rect(cx-2,100,4,30,white);
+      outline(l,()=>INK_RGB);
+      return l;
+    });
+  }
+
+  Sky.props={shadow,cloud,CLOUD_FAR,CLOUD_NEAR,tree,lamp,pickup,crate,puff,CRATE,door,card,pencil,bag,gatehouse,tower,monument,INK,sprite,bomber,helipad,groundShadow,sky,cloudTexture};
+})();
+
+'use strict';
+
+// 岛屿地形。每座岛按 48×48 格惰性烘焙（每格 144×144 像素，3 像素 / 世界单位）：
+// 只有出现在视野附近的格子才会生成，整座岛不再常驻内存，大岛也能用更细的像素网格。
+// 画法按像素艺术惯例：斜切角的轮廓 → 1 像素描边 → 草皮高光 / 阴影边 → 草皮侧壁 → 泥土层 →
+// 带层理、裂纹和左右受光的岩壁，明暗全部量化到有限色阶并抖动。
+(() => {
+  const {Buf,ramp,rampOf,hash,noise1,noise2,clamp,bayer,parse,withAlpha}=Sky.Pixel;
+  const props=Sky.props;
+  const T=3,CHUNK=48,CS=CHUNK*T,PAD={x:8,y:9},DEPTH=48;
+  const C={
+    outline:'#22395a',outlineGrass:'#1e4d44',
+    grass:rampOf(['#5aa878','#72bd8a','#8ad09c','#9fdda9','#b6e8bd']),
+    grassSide:rampOf(['#3f8a62','#4f9c6c','#5eac78']),
+    flowers:['#ffffff','#ffe08a','#ffb7c9','#c9dcff'].map(parse),
+    dirt:rampOf(['#6f4d31','#8a6440','#a67d52','#c09766','#d8b488']),
+    rock:rampOf(['#2c4770','#3a5a86','#4b6c99','#5d80ad','#7396c0','#8fb0d4','#b0c9e5']),
+    pave:rampOf(['#b3c4d6','#c9d7e6','#cddbea','#d6e1ee']),
+    paveGrout:'#bccbdc',paveBig:'#aebfce',paveEdgeLight:'#eef5fb',paveEdgeDark:'#9db1c6',
+    path:'#eef4fa',pathShade:'#d7e3ee',pathEdge:'#6fb585',
+    court:'#7cc79b',courtBasket:'#a8d8bb',courtLine:'#f4fbff',
+    track:'#e3a494',trackLine:'#fff6ea',
+    water:rampOf(['#3f8fd0','#5aa8e0','#7fbfea','#a5d6f2']),waterGlint:'#e6f5fd',shore:'#d5ead6',shoreEdge:'#6fa88a',
+  };
+  const GRASSY={camp:1,park:1,dorm:1};
+  const WALL={library:'#8fb2d4',hall:'#7fa8c4',class:'#8caac6',food:'#c6ad91',dorm:'#93b0c9',concert:'#a4a9cc',museum:'#89a8c2',towers:'#7b9dc0',gym:'#7fa8c4'};
+  const PATH=parse(C.path),PATH_SHADE=parse(C.pathShade),GROUT=parse(C.paveGrout),PAVE_BIG=parse(C.paveBig);
+
+  const silhouette=(w,h)=>[[1,7],[7,1],[w-15,1],[w,6],[w,h-9],[w-8,h],[11,h],[1,h-7]];
+  // 岩壁顶边：顶面轮廓的下边界（含两侧斜角），单位为像素。
+  function cliffTop(tx,w,h){
+    const l=T,a=11*T,b=(w-8)*T,r=w*T;
+    if(tx<l||tx>=r) return NaN;
+    if(tx<a) return (h-7)*T+(tx-l)*(7*T)/(a-l);
+    if(tx>=b) return (h-9)*T+(r-tx)*(9*T)/(r-b);
+    return h*T;
+  }
+  // 岩壁深度：中间最深、两端收薄，叠三层噪声形成参差的岩齿。
+  function cliffDepth(tx,w,seed){
+    const u=tx/T,side=clamp(Math.min(u-1,w-u)/22,0,1),f=Math.pow(side,.7);
+    const jag=noise1(u*.13,seed)*5+noise1(u*.41,seed+3)*2.6+Math.abs(noise1(u*.07,seed+9)-.5)*6;
+    return (5+29*f+jag)*T;
+  }
+  function grassTex(x,y,seed){
+    if(hash(x>>1,y>>1,23)<.0035) return C.flowers[(hash(x,y>>1,24)*C.flowers.length)|0];
+    if(hash(x,y>>1,22)<.035) return C.grass[1];
+    const hv=hash(x,y,21);
+    if(hv<.03) return C.grass[1];
+    if(hv>.975) return C.grass[3];
+    return noise2(x/12,y/12,seed+4)>.58+(bayer(x,y)-.5)*.2?C.grass[1]:C.grass[2];
+  }
+  function paveTex(x,y){
+    if(x%54===0||y%54===0) return PAVE_BIG;       // 大石板缝
+    if(x%18===0||y%18===0) return GROUT;         // 小砖缝
+    const hv=hash(x,y,31);
+    if(hv<.025) return C.pave[0];
+    if(hv>.99) return C.pave[3];
+    return ((x/18|0)+(y/18|0))&1?C.pave[1]:C.pave[2];
+  }
+  const floorTex=(x,y)=>((x/12|0)+(y/12|0))&1?parse('#dfe9f3'):parse('#d3e0ec');
+
+  function bakeBuf(island,inside,i,j){
+    const w=island.width/2,h=island.height/2,seed=(Math.round(island.cx)*7+Math.round(island.cy)*13)|0;
+    const W=w*T,H=h*T,kind=island.kind,grass=GRASSY[kind]===1;
+    const ox=(i*CHUNK-PAD.x)*T-1,oy=(j*CHUNK-PAD.y)*T-1,N=CS+2;
+    const b=new Buf(N,N,ox,oy),d=b.d,cliff=new Uint8Array(N*N);
+    // 1. 岩壁：逐列从顶面下边界往下画。
+    const xEnd=Math.min(ox+N,W);
+    for(let x=Math.max(ox,T);x<xEnd;x++){
+      const top=cliffTop(x,w,h)-2;
+      if(top>=oy+N) continue;
+      const depth=cliffDepth(x,w,seed),bottom=top+depth,row0=Math.max(Math.round(oy),Math.round(top)),row1=Math.min(Math.round(oy+N),Math.round(bottom));
+      if(row1<=row0) continue;
+      const u=x/T,facet=.5+.5*Math.sin(u*.085+noise1(u*.03,seed+5)*4),col=1.14-.26*(u/w);
+      const cell=Math.floor(u/6),hasCrack=hash(cell,7,seed)<.6;
+      const crackX=Math.round((cell*6+hash(cell,8,seed)*6)*T),crackStart=hash(cell,9,seed)*.45*(depth-8),crackLen=(2+hash(cell,10,seed)*7)*T;
+      const wob=noise1(u*.06,seed+11)*1.3*T,deep=depth-8;
+      for(let y=row0;y<row1;y++){
+        const k=y-top,idx=(y-oy)*N+(x-ox);
+        cliff[idx]=1;
+        if(k<3){ d[idx]=k===0?C.grassSide[2]:k===1?C.grassSide[1]:hash(x,0,seed+1)<.3?C.grassSide[0]:C.grassSide[1]; continue; }
+        if(k<8){
+          const hv=hash(x,y>>1,seed+2);
+          d[idx]=k===3?C.dirt[0]:hv<.09?C.dirt[4]:hv>.92?C.dirt[1]:hv>.6?C.dirt[3]:C.dirt[2];
+          continue;
+        }
+        const v=(k-8)/deep;
+        let light=(1-.6*Math.pow(v,.85))*(.78+.42*facet)*col+(hash(x,y,3)-.5)*.14+(noise2(x*.06,y*.06,seed+15)-.5)*.24;
+        // 层理界面带两层抖动，顶面一道亮边、底面一道暗边。
+        const local=((y+wob+noise1(u*.5,seed+13)*4)%16+16)%16;
+        if(local<1) light+=.26; else if(local>14.5) light-=.22;
+        if(hasCrack&&x===crackX&&k-8>crackStart&&k-8<crackStart+crackLen) light-=.32;
+        if(v>.93) light=0;
+        d[idx]=ramp(C.rock,light,x,y);
+      }
+    }
+    // 2. 顶面：草皮或铺砖。
+    const face=new Buf(N,N,ox,oy);
+    face.poly(silhouette(w,h).map(([a,c])=>[a*T,c*T]),1);
+    const fm=face.d;
+    for(let y=oy;y<oy+N;y++)for(let x=ox;x<ox+N;x++){
+      const idx=(y-oy)*N+(x-ox);
+      if(fm[idx]) d[idx]=grass?grassTex(x,y,seed):paveTex(x,y);
+    }
+    // 3. 校园地面：小径、池塘、跑道。
+    if(!inside) grounds(b,island.id,W,H,seed);
+    // 4. 顶面边缘：受光边（上、左）与背光边（下、右）。
+    for(let y=oy+1;y<oy+N-1;y++)for(let x=ox+1;x<ox+N-1;x++){
+      const idx=(y-oy)*N+(x-ox);
+      if(!fm[idx]) continue;
+      const up=fm[idx-N]>0,dn=fm[idx+N]>0,lf=fm[idx-1]>0,rt=fm[idx+1]>0;
+      if(!up||!lf) d[idx]=grass?C.grass[4]:parse(C.paveEdgeLight);
+      else if(!dn||!rt) d[idx]=grass?C.grass[1]:parse(C.paveEdgeDark);
+    }
+    // 5. 场景道具。
+    if(!inside) scenery(b,island,W,H);
+    else if(island.building) shell(b,W*.155,H*.15,W*.69,H*.54,kind);
+    // 6. 整体描边；底边 randomly 垂下一撮草。
+    for(let y=oy+1;y<oy+N-1;y++)for(let x=ox+1;x<ox+N-1;x++){
+      const idx=(y-oy)*N+(x-ox);
+      if(d[idx]) continue;
+      let near=0,grassNear=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        if(!dx&&!dy) continue;
+        const k=idx+dy*N+dx;
+        if(fm[k]) {near=1;grassNear=1;} else if(cliff[k]) near=1;
+      }
+      if(!near) continue;
+      const hang=grassNear&&fm[idx-N]&&!fm[idx+N]&&hash(x,0,seed+6)<.4;
+      d[idx]=hang?C.grassSide[0]:parse(grassNear?C.outlineGrass:C.outline);
+    }
+    const out=new Buf(CS,CS,ox+1,oy+1);
+    for(let y=0;y<CS;y++) out.d.set(d.subarray((y+1)*N+1,(y+1)*N+1+CS),y*CS);
+    return out;
+  }
+  const bake=(island,inside,i,j)=>bakeBuf(island,inside,i,j).toCanvas();
+  const columns=island=>Math.ceil((island.width/2+PAD.x*2)/CHUNK);
+  const rows=island=>Math.ceil((island.height/2+PAD.y+DEPTH)/CHUNK);
+  // 整座岛的预览图（供工具与调试使用）。
+  function whole(island,inside){
+    const w=island.width/2+PAD.x*2,h=island.height/2+PAD.y+DEPTH,b=new Buf(w*T,h*T,-PAD.x*T,-PAD.y*T);
+    for(let j=0;j<rows(island);j++)for(let i=0;i<columns(island);i++){
+      const chunk=bakeBuf(island,inside,i,j);
+      b.stamp(chunk,chunk.ox,chunk.oy);
+    }
+    return b;
+  }
+  const bakeBufOriginX=i=>(i*CHUNK-PAD.x)*T,bakeBufOriginY=j=>(j*CHUNK-PAD.y)*T;
+
+  // ---------- 校园地面（百分比坐标，与航图共用同一套布局） ----------
+  function grounds(b,id,W,H,seed){
+    const X=p=>p/100*W,Y=p=>p/100*H,lw=pct=>Math.max(3,Math.round(pct/100*Math.sqrt(W*H)));
+    const pts=list=>list.map(([a,c])=>[X(a),Y(c)]);
+    function path(list,width,edge){
+      const t=pts(list);
+      if(edge) b.polyline(t,edge,width+2);
+      b.polyline(t,C.path,width);
+      const xs=t.map(p=>p[0]),ys=t.map(p=>p[1]);
+      b.each(Math.min(...xs)-width,Math.min(...ys)-width,Math.max(...xs)+width+1,Math.max(...ys)+width+1,
+        (x,y)=>b.get(x,y)===PATH&&hash(x,y,41)<.13?PATH_SHADE:0);
+    }
+    const rect=(x,y,w,h,c)=>b.rect(x,y,w,h,c);
+    function grassRect(x,y,w,h){
+      b.each(x,y,x+w+1,y+h+1,(px,py)=>grassTex(px,py,seed));
+    }
+    function paveRect(x,y,w,h){
+      b.each(x,y,x+w+1,y+h+1,(px,py)=>paveTex(px,py));
+      b.frame(x,y,w,h,C.paveGrout);
+    }
+    function pitch(a,c,p,q,basket){
+      const x=X(a),y=Y(c),w=X(p),h=Y(q);
+      rect(x,y,w,h,basket?C.courtBasket:C.court);b.frame(x,y,w,h,C.courtLine);
+      b.hline(x,x+w,y+(h>>1),C.courtLine);
+      b.ellipse(x+(w>>1),y+(h>>1),Math.max(2,w*.12),Math.max(2,w*.12),C.courtLine);
+      b.ellipse(x+(w>>1),y+(h>>1),Math.max(1,w*.12-1),Math.max(1,w*.12-1),basket?C.courtBasket:C.court);
+      for(const top of [true,false]) b.frame(x+w*.26,top?y:y+h*(1-.16),w*.48,h*.16,C.courtLine);
+    }
+    if(id==='green'){
+      grassRect(X(4),Y(6),X(92),Y(87));
+      const trails=[
+        [[5,76],[14,61],[21,32],[36,42],[48,63],[62,69],[72,87],[92,90]],
+        [[5,27],[24,25],[40,12],[58,18],[65,30],[68,47],[61,61],[47,81],[34,88],[12,85],[5,76]],
+        [[17,86],[30,70],[37,50],[46,42],[51,23],[58,18],[74,13],[84,20],[91,38],[95,67],[92,90]],
+        [[30,70],[23,60],[14,61]],[[37,50],[36,42],[40,12]],[[51,23],[62,35],[68,47]],
+      ];
+      for(const t of trails) path(t,lw(2.6),C.pathEdge);
+      const pond=[[71,31],[75,24],[80,23],[85,31],[88,47],[91,67],[88,78],[79,80],[75,74],[74,58],[69,45]];
+      const shrink=list=>{const cx=list.reduce((s,p)=>s+p[0],0)/list.length,cy=list.reduce((s,p)=>s+p[1],0)/list.length;
+        return list.map(([a,c])=>[cx+(a-cx)*.9,cy+(c-cy)*.94]);};
+      const s1=shrink(pond),s2=shrink(s1),s3=shrink(s2);
+      b.poly(pts(pond),C.shoreEdge);b.poly(pts(s1),C.shore);
+      b.poly(pts(s2),C.water[1]);
+      const ix=X(80),iy=Y(52);
+      b.poly(pts(s3).map(([a,c])=>[ix+(a-ix)*.78-6,iy+(c-iy)*.78-5]),C.water[0]);
+      b.each(X(68),Y(22),X(93),Y(82),(x,y)=>{const c=b.get(x,y);return c===C.water[1]&&hash(x,y>>1,43)<.06?C.water[2]:c===C.water[2]&&hash(x,y>>1,44)<.05?C.waterGlint:0;});
+      for(const [a,c] of [[73,36],[77,52],[83,63],[80,73]]) b.ellipse(X(a),Y(c),5,2,'#7cc79b');
+    } else if(id==='stadium'){
+      paveRect(X(4),Y(6),X(92),Y(88));
+      const x=X(8),y=Y(9),w=X(37),h=Y(80),r=Math.min(X(18),Y(18));
+      b.round(x,y,w,h,r,C.track);
+      for(let n=1;n<=4;n++){const inset=n*Math.round(Y(1.1));b.round(x+inset,y+inset,w-2*inset,h-2*inset,Math.max(2,r-inset),C.trackLine);
+        const more=inset+2;b.round(x+more,y+more,w-2*more,h-2*more,Math.max(1,r-more),C.track);}
+      pitch(15,24,23,50);pitch(50,12,18,21);pitch(50,37,18,48);
+      for(let n=0;n<3;n++)for(let k=0;k<2;k++)pitch(71+k*11,12+n*25,9.5,22,true);
+    } else if(id==='new_main'){
+      grassRect(X(22),Y(24),X(56),Y(47));
+      for(const a of [34,50,65]) path([[a,24],[a,71]],lw(1.5));
+      for(const c of [35,57]) path([[22,c],[78,c]],lw(1.4));
+      b.frame(X(38),Y(34),X(23),Y(23),C.courtLine);
+    } else if(id==='main_hall'){
+      grassRect(X(54),Y(10),X(40),Y(76));
+      for(const c of [28,65]){path([[54,c-13],[74,c],[94,c-13]],lw(2));path([[54,c+15],[74,c],[94,c+15]],lw(2));}
+      path([[52,47],[94,47]],lw(2.1));
+    } else if(id==='library'){
+      grassRect(X(78),Y(9),X(14),Y(69));path([[84,10],[87,29],[81,43],[85,64],[84,77]],lw(1.8));
+      path([[7,80],[90,80],[90,86]],lw(2.3));
+    } else if(id==='family'||id==='dorm_south'||id==='dorm_north'||id==='gym'){
+      path([[5,50],[93,50]],lw(2.3));path([[48,6],[48,89]],lw(2));
+    }
+  }
+
+  // ---------- 场景道具 ----------
+  function scenery(b,island,W,H){
+    const kind=island.kind,w=W/T,h=H/T;
+    if(island.building){
+      const s=kind.length*11;
+      props.shadow(b,10*T+3,H-4*T+1,20,6,.22);props.tree(b,10*T,H-4*T,19,s);
+      props.shadow(b,W-9*T+3,11*T+1,20,6,.22);props.tree(b,W-9*T,11*T,19,s+1);
+      for(const fx of [.3,.7]) props.lamp(b,W*fx+24,H*.82);
+    } else if(kind==='camp'){
+      // 求是广场：铺砖场地、纪念碑、雕塑、四棵树、两盏灯。
+      b.each(14*T,15*T,W-14*T,H-19*T,(x,y)=>paveTex(x,y));
+      b.frame(14*T,15*T,W-28*T,H-34*T,GROUT);
+      props.shadow(b,w*.36*T+8,h*.52*T,24,7,.26);props.tower(b,w*.36*T,h*.58*T);
+      props.shadow(b,w*.62*T+6,h*.70*T,44,9,.26);props.monument(b,w*.62*T,h*.74*T);
+      for(const [tx,ty,s] of [[24,40,20],[44,h-28,15],[w-24,38,20],[w-46,h-26,17]]){
+        props.shadow(b,tx*T+6,ty*T+2,s*.9,s*.32,.24);props.tree(b,tx*T,ty*T,s,tx|0);
+      }
+      props.lamp(b,w*.18*T,h*.80*T);props.lamp(b,w*.82*T,h*.80*T);
+    } else if(kind==='park'){
+      for(const [u,v,s] of [[.11,.21,7],[.18,.42,8],[.28,.16,8],[.29,.54,7],[.36,.28,6],[.45,.71,6],[.57,.40,7],[.58,.79,8],[.66,.17,6],[.68,.84,7],[.92,.25,5],[.08,.62,6],[.42,.30,5],[.80,.52,6]]){
+        const tx=u*W,ty=v*H,r=s*1.6|0;
+        props.shadow(b,tx+6,ty+2,r*1.2,r*.45,.22);props.tree(b,tx,ty,r,(u*97+v*31)*100|0);
+      }
+    } else if(kind==='gate'){
+      props.shadow(b,W/2+10,H*.62+4,48,10,.26);
+      props.gatehouse(b,W/2,Math.round(H*.64),110);
+    }
+  }
+
+  // 室内视角下的建筑外壳：墙体一圈、瓷砖地面、北墙一排窗、南墙正中开门。
+  function shell(b,x,y,w,h,kind){
+    const wall=parse(WALL[kind]||'#8fb2d4');
+    b.rect(x+6,y+8,w+3,h+3,withAlpha(parse('#17355a'),.28));
+    b.round(x,y,w,h,6,parse(C.outline));
+    b.round(x+1,y+1,w-2,h-2,5,wall);
+    b.each(x+7,y+7,x+w-7,y+h-7,(px,py)=>floorTex(px,py));
+    for(let col=x+21;col<x+w-26;col+=27){
+      b.rect(col,y+8,15,12,'#16324f');b.rect(col+1,y+9,13,10,'#9fd0f5');b.hline(col+1,col+13,y+9,'#d6ecfc');b.set(col+2,y+10,'#ffffff');
+    }
+    const mid=x+w/2;
+    b.rect(mid-12,y+h-7,24,7,'#c9dbea');b.hline(mid-12,mid+11,y+h-7,'#6f8fae');
+    for(const q of [-1,1]) b.round(mid+q*w*.36-9,y+h-24,18,13,2,'#a9c6de');
+  }
+
+  function drawPreview(ctx,island,x,y) {
+    const face=silhouette(island.width/2,island.height/2);
+    const draw=(color,drop)=>{
+      ctx.fillStyle=color;
+      ctx.beginPath();
+      face.forEach(([u,v],i)=>i?ctx.lineTo(x+u,y+v+drop):ctx.moveTo(x+u,y+v+drop));
+      ctx.closePath();
+      ctx.fill();
+    };
+    draw('#56799d',5);
+    draw(GRASSY[island.kind]?'#8ad09c':'#c9d7e6',0);
+  }
+
+  Sky.terrain={T,CHUNK,PAD,DEPTH,bake,bakeBuf,columns,rows,whole,drawPreview,bakeBufOriginX,bakeBufOriginY};
+})();
+
+'use strict';
+
+// 校园建筑的像素画模型（斜二测：屋顶向左上方错开 lean）。
+// 画法：三个面各自用扫描线蒙版限定范围，再逐像素上色——
+// 墙面有楼层的亮线/暗线、砖面颗粒、带窗框窗台和反光的玻璃；屋顶有女儿墙、瓦片或弧形渐变；
+// 最后整体描边，地面投影只落在空白处。
+(() => {
+  const {Buf,tone,hash,bayer,parse,withAlpha,mix}=Sky.Pixel;
+  const T=3,INK=parse('#22395a');
+  const styles={
+    hall:{wall:'#dfeaf5',trim:'#ffffff',roof:'#3f6f9f',light:'#6f9ed0',height:25,pitched:true},
+    class:{wall:'#dbe6f1',trim:'#ffffff',roof:'#4a7fb0',light:'#7aa9d8',height:21,pitched:true},
+    dorm:{wall:'#e3edf7',trim:'#ffffff',roof:'#8fb0c9',light:'#b9d2e6',height:20,ledges:true},
+    towers:{wall:'#c9dbea',trim:'#f2f8fe',roof:'#2f5f92',light:'#5b8fc9',height:29,glass:true},
+    library:{wall:'#d3e1ee',trim:'#ffffff',roof:'#4a7fb0',light:'#7aa9d8',height:22,skylight:true},
+    concert:{wall:'#d4d9ee',trim:'#f1f3fd',roof:'#4f5f9f',light:'#8c9ad6',height:24,curved:true},
+    gym:{wall:'#cfe1ee',trim:'#ffffff',roof:'#3f6f9f',light:'#6f9ed0',height:19,curved:true},
+    museum:{wall:'#c5d8ea',trim:'#f2f8fe',roof:'#2f5f92',light:'#5b8fc9',height:24,curved:true,hangar:true},
+    food:{wall:'#ead9c6',trim:'#fff7ea',roof:'#b06a4a',light:'#d0946c',height:17},
+  };
+  const GLASS_TOP=parse('#8fc4ea'),GLASS_BOTTOM=parse('#4f8fc9'),GLINT=parse('#e6f2fb');
+
+  function dimensions(i,b){
+    const st=styles[i.kind],w=b.w/2,d=b.h/2,h=Math.min(st.height,Math.max(9,d*.64)),lean=Math.min(7,h*.24);
+    const pad=14,top=h+12,W=Math.ceil(w+pad*2+8),H=Math.ceil(d+top+18);
+    const roofPts=[[-lean,-h],[w-lean,-h],[w-lean,d-h],[-lean,d-h]];
+    const frontPts=[[-lean,d-h],[w-lean,d-h],[w,d],[0,d]];
+    const sidePts=[[w-lean,-h],[w,0],[w,d],[w-lean,d-h]];
+    return {st,w,d,h,lean,pad,top,W,H,roofPts,frontPts,sidePts};
+  }
+
+  function preview(i,b){
+    const {st,pad,top,W,H,roofPts,frontPts,sidePts}=dimensions(i,b);
+    const ctx=Sky.art.surface(W,H);
+    ctx.translate(pad,top);
+    Sky.art.poly(ctx,st.wall,frontPts);
+    Sky.art.poly(ctx,st.light,sidePts);
+    Sky.art.poly(ctx,st.roof,roofPts);
+    return {canvas:ctx.canvas,x:b.x/2-pad,y:b.y/2-top,base:(b.y+b.h)/2,w:W,h:H};
+  }
+
+  function bake(i,b,entry){
+    const {st,w,d,h,lean,pad,top,W,H,roofPts,frontPts,sidePts}=dimensions(i,b);
+    const buf=new Buf(W*T,H*T,-pad*T,-top*T),ox=buf.ox,oy=buf.oy,BW=buf.w;
+    const S=v=>Math.round(v*T);
+    const wall=parse(st.wall),trim=parse(st.trim),roof=parse(st.roof),light=parse(st.light);
+    const mask=pts=>{
+      const m=new Buf(BW,buf.h,ox,oy);m.poly(pts.map(p=>p.map(S)),1);return m.d;
+    };
+    const paint=(md,fn)=>{
+      buf.each(ox,oy,ox+BW,oy+buf.h,(x,y)=>{const k=(y-oy)*BW+(x-ox);return md[k]?fn(x,y):0;});
+    };
+    // 墙面上的“相对坐标”：fx 相对所在行左边缘，y 是绝对行。
+    const frontLeft=y=>S(-lean)+Math.round((S(d)-y)*lean*T/(h*T));
+    const onWall=(fx,y)=>{const x=frontLeft(y)+fx;return x>=ox&&y>=oy&&x<ox+BW&&y<oy+buf.h&&(y-oy)*BW+(x-ox);};
+
+    // ---------- 屋顶 ----------
+    const roofTop=S(-h),roofBottom=S(d-h),roofLeft=S(-lean),roofRight=S(w-lean);
+    const roofMask=mask(roofPts);
+    const floors=Math.max(1,Math.floor(h/5.6));
+    paint(roofMask,(x,y)=>{
+      const lx=x-roofLeft,ly=y-roofTop,rw=roofRight-roofLeft,rd=roofBottom-roofTop;
+      if(lx<2||ly<2||lx>=rw-2||ly>=rd-2){ // 女儿墙：外圈亮边、内侧暗线
+        if(lx===0||ly===0||lx===rw-1||ly===rd-1)return tone(trim,.08);
+        if(lx===1||ly===1||lx===rw-2||ly===rd-2)return trim;
+        return tone(trim,-.25);
+      }
+      if(lx===2||ly===2||lx===rw-3||ly===rd-3)return tone(roof,-.28);
+      if(st.pitched){
+        const ridge=Math.round(rd*.44),tile=Math.round(3.2*T);
+        if(ly<ridge){
+          if(ly===1)return trim;
+          return (lx+Math.floor(ly*.25))%tile===0?tone(light,-.12):light;
+        }
+        if(ly===ridge)return trim;
+        return (lx+Math.floor(ly*.25))%tile===0?tone(roof,-.14):roof;
+      }
+      if(st.curved){
+        const t=(ly-3)/(rd-6),q=Math.floor(t*10+bayer(x,y))/10;
+        const c=mix(light,roof,q);
+        return (lx%Math.round(7*T)===0)?tone(trim,-.2):c;
+      }
+      const tile=Math.round(4*T),hv=hash(x,y,i.kind.length);
+      if(lx%tile===0||ly%tile===0)return tone(roof,-.12);
+      return hv<.05?tone(roof,.08):hv>.96?tone(roof,-.06):roof;
+    });
+    // 屋顶上的构件
+    const box=(x,y,bw,bh,kind)=>{
+      // 小盒子：顶面 + 正面 + 右侧面，再由整体描边收口
+      const hh=Math.round(2.2*T);
+      buf.rect(S(x),S(y)-hh,S(bw),hh,tone(trim,.05));
+      buf.rect(S(x),S(y),S(bw),S(bh),tone(wall,-.04));
+      buf.rect(S(x)+S(bw)-T,S(y)-hh,T,S(bh)+hh,tone(wall,-.22));
+      buf.hline(S(x),S(x)+S(bw)-1,S(y)-hh,trim);
+      buf.hline(S(x),S(x)+S(bw)-T-1,S(y)-1,tone(wall,-.18));
+    };
+    if(st.skylight){
+      const a=w*.17,t=d*.25,sw=w*.62,sh=d*.33;
+      buf.rect(S(a)-T,S(t)-T,S(sw)+2*T,S(sh)+2*T,tone(roof,-.3));
+      buf.rect(S(a),S(t),S(sw),S(sh),GLASS_BOTTOM);
+      for(let x=S(a);x<S(a+sw);x+=5*T)buf.vline(x,S(t),S(t+sh)-1,GLASS_TOP);
+      for(let y=S(t);y<S(t+sh);y+=4*T)buf.hline(S(a),S(a+sw)-1,y,tone(GLASS_TOP,.1));
+    } else if(st.hangar&&w>45){
+      const a=w*.23,t=d*.26,sw=w*.49,sh=d*.30,rise=Math.min(5,d*.12);
+      buf.rect(S(a),S(t)-S(rise),S(sw)+S(3),S(rise),tone(trim,.05));
+      buf.rect(S(a)+S(3),S(t)-S(rise),S(sw),S(sh)+S(rise),tone(light,-.05));
+      buf.rect(S(a),S(t),S(sw),S(sh),tone(light,-.25));
+      for(let x=S(a)+5;x<S(a+sw);x+=7*T){buf.vline(x,S(t)-S(rise),S(t+sh)-S(rise),tone(roof,-.1));}
+      buf.hline(S(a)+S(3),S(a+sw)+S(3)-1,S(t)-S(rise),trim);
+    } else if(i.kind==='towers'){
+      box(w*.3,d*.3,w*.4,d*.4);
+      buf.rect(S(w*.5)-T,S(-h)-S(3),2*T,S(3),tone(trim,-.2));
+    } else if(i.kind==='dorm'){
+      box(w*.2,d*.25,w*.14,d*.2);box(w*.62,d*.5,w*.14,d*.2);
+      box(w*.42,d*.6,w*.16,d*.18);
+    } else if(w>22&&d>9&&i.kind!=='hall'&&i.kind!=='class'){
+      box(w*.18,d*.3,Math.min(8,w*.16),Math.min(5,d*.2));
+    }
+    if(st.glass){ // 新主楼：玻璃幕墙的高光竖带
+      for(let x=roofLeft+3;x<roofRight-3;x+=Math.round(6*T))buf.vline(x,roofTop+3,roofBottom-4,tone(light,.18));
+    }
+
+    // ---------- 侧墙（右）----------
+    const sideMask=mask(sidePts);
+    paint(sideMask,(x,y)=>{
+      const sideLeft=S(w-lean)+Math.round((y+S(h))*lean*T/((d+h)*T)),sx=x-sideLeft;
+      const fy=(y+S(h))%Math.round((d+h)*T/floors);
+      if(sx===0)return tone(wall,-.3);
+      if(fy<1)return tone(wall,-.42);
+      if(fy>Math.round((d+h)*T/floors)-2)return tone(wall,-.62);
+      // 窄窗：每层一条，竖向暗条纹
+      const band=Math.round((d+h)*T/floors),wy=fy-Math.round(band*.25);
+      if(wy>=0&&wy<Math.round(band*.5)&&sx>2&&sx<lean*T-2)return wy<1||wy>=Math.round(band*.5)-1?tone(trim,-.3):((sx-3)%4===0?GLASS_BOTTOM:GLASS_TOP);
+      return hash(x,y,5)<.06?tone(wall,-.5):tone(wall,-.4);
+    });
+
+    // ---------- 正面墙 ----------
+    const frontMask=mask(frontPts);
+    const cols=Math.max(2,Math.floor((w-4)/(i.kind==='dorm'?6:8))),span=(w-4)/cols,winW=span*T*(st.glass?.89:.66);
+    const band=h*T/floors,winY=Math.round(band*.18),winH=Math.round(band*.57);
+    paint(frontMask,(x,y)=>{
+      const fx=x-frontLeft(y),fy=y-S(d-h),v=fy%band;
+      const m=Math.floor(fx-2*T),n=Math.floor(m/(span*T)),within=m<0?-1:m-n*(span*T);
+      if(fx===0)return tone(wall,.12);                      // 受光的左缘
+      if(fy<2)return tone(wall,-.26);                        // 檐下阴影
+      if(fy<3)return bayer(x,y)<.5?tone(wall,-.2):wall;
+      if(fy>h*T-2*T)return tone(wall,-.22);                 // 墙脚
+      if(v<1)return trim;                                   // 每层楼亮线
+      if(v>band-2)return tone(wall,-.1);                    // 楼层暗线
+      if(within>=0&&within<winW&&v>=winY&&v<winY+winH){
+        const row=v-winY;
+        if(within===0||within===winW-1||row===0||row===winH-1)return trim;       // 窗框
+        if(within===Math.round(winW*.5)||within===Math.round(winW*.5)+1)return tone(trim,-.08); // 中梃
+        if(row<Math.round(winH*.55)){ // 上半块玻璃 + 斜向反光
+          if(within-row===2||within-row===3)return GLINT;
+          return GLASS_TOP;
+        }
+        return within-row===winH*.9?mix(GLASS_BOTTOM,GLINT,.5):GLASS_BOTTOM;
+      }
+      if(within>=0&&within<winW&&v===winY+winH)return trim;                       // 窗台
+      if(within>=0&&within<winW&&v===winY+winH+1)return tone(wall,-.24);          // 窗台下阴影
+      if(st.ledges&&within>=-1&&within<winW+1&&v===winY+winH+2)return tone(trim,-.08); // 公寓阳台沿
+      const hv=hash(x,y,3);
+      return hv<.05?tone(wall,-.06):hv>.96?tone(wall,.05):wall;
+    });
+
+    // ---------- 入口 ----------
+    let sign=null;
+    const wallRect=(fx0,y0,fw,fh,fn)=>{
+      for(let y=S(y0);y<S(y0+fh);y++)for(let k=0;k<S(fw);k++){
+        const idx=onWall(S(fx0)+k,y);if(idx!==undefined&&frontMask[idx])buf.d[idx]=fn(k,y-S(y0));
+      }
+    };
+    if(entry){
+      const mid=w/2,ew=Math.min(18,w*.40),eh=Math.min(8,h*.67),fx0=mid-ew/2,y0=d-eh;
+      // 台阶
+      for(let j=3;j>=1;j--)buf.rect(S(mid-ew*.7),S(d)+j-1,S(ew*1.4),1,j%2?tone(trim,-.08):trim);
+      wallRect(fx0,y0,ew,eh,(k,row)=>{
+        if(k===0||k===S(ew)-1||row===0||row===S(eh)-1)return parse('#2c5f92');
+        const wx=k%Math.round(S(ew)/3);
+        if(wx===0)return trim;
+        return row<S(eh)*.45?parse('#a9d4f2'):parse('#7fb3dc');
+      });
+      // 雨棚
+      for(let y=S(y0)-S(2.4);y<S(y0);y++){
+        const t=(S(y0)-y)/S(2.4),x0=S(mid-ew*.73)+(t>.5?0:0),x1=S(mid+ew*.77);
+        for(let x=Math.round(x0+t*S(ew*.05));x<x1;x++){const idx=onWall(x-frontLeft(y),y);if(idx!==undefined)buf.d[idx]=y===S(y0)-1?tone(trim,-.12):trim;}
+      }
+      if(i.kind==='hall'||i.kind==='library')for(const n of [-.59,.59])wallRect(mid+n*ew,y0,1.3,eh,(k,row)=>row<2?trim:parse('#eaf4fd'));
+    }
+    if(i.kind==='hall'&&entry&&w>24){
+      // 主楼门厅上的三角形山花
+      const cx=w*.5,spanW=Math.min(15,w*.34),base=d-h,apex=d-h-6;
+      for(let y=S(apex);y<S(base);y++){
+        const half=Math.round((y-S(apex))/(S(base)-S(apex))*S(spanW));
+        for(let x=S(cx)-half;x<S(cx)+half;x++){const idx=(y-oy)*BW+(x-ox);if(idx>=0&&idx<buf.d.length)buf.d[idx]=y===S(apex)||Math.abs(x-S(cx))>=half-1?trim:parse('#c3d6ea');}
+      }
+      buf.hline(S(cx-spanW),S(cx+spanW)-1,S(base)-1,tone(trim,-.3));
+    }
+    const name=b.name&&w>22?b.name:null;
+    if(name){
+      // 门牌：蓝底圆角 + 顶部亮线；文字由渲染器按设备分辨率叠写（sign.x/y 是相对模型左上角的中心点）。
+      const size=Math.min(6,Math.max(4,w/(name.length+2))),mid=w/2-lean;
+      const sw=Math.min(w-3,name.length*size*.95+5),sh=size*.9;
+      const x0=S(mid-sw/2),y0=S(d-h-sh-1.2);
+      buf.round(x0,y0,S(sw),S(sh)+1,2,parse('#1f5fd0'));
+      buf.round(x0,y0,S(sw),1,1,parse('#8fc0f2'));
+      sign={x:pad+mid,y:top+(d-h-1.2-sh/2),w:sw,h:sh*.9,size};
+    }
+
+    // ---------- 描边 ----------
+    const solid=new Buf(BW,buf.h,ox,oy);
+    for(const pts of [roofPts,frontPts,sidePts])solid.poly(pts.map(p=>p.map(S)),1);
+    // 屋顶构件与山花也纳入描边范围：凡不透明像素都算实体
+    const sd=solid.d;
+    for(let k=0;k<sd.length;k++)if(buf.d[k]&&!sd[k])sd[k]=1;
+    for(let y=oy+1;y<oy+buf.h-1;y++)for(let x=ox+1;x<ox+BW-1;x++){
+      const k=(y-oy)*BW+(x-ox);
+      if(sd[k])continue;
+      let near=false;
+      for(let dy=-1;dy<=1&&!near;dy++)for(let dx=-1;dx<=1;dx++)if(sd[k+dy*BW+dx]){near=true;break;}
+      if(near)buf.d[k]=INK;
+    }
+    // 地面投影只落在空白处
+    const shadowPts=[[0,d],[w,0],[w+9,6],[w+9,d+7],[7,d+7]].map(p=>p.map(S));
+    const sh=new Buf(BW,buf.h,ox,oy);sh.poly(shadowPts,1);
+    const shade=withAlpha(parse('#17355a'),.2);
+    for(let k=0;k<sd.length;k++)if(sh.d[k]&&!buf.d[k])buf.d[k]=shade;
+    return {
+      buf,sign,name,
+      x:b.x/2-pad,y:b.y/2-top,base:(b.y+b.h)/2,w:W,h:H,
+      get canvas(){return this._canvas||(this._canvas=this.buf.toCanvas());},
+    };
+  }
+  Sky.architecture={bake,preview};
+})();
+
+self.onmessage=({data:{key,kind,island,args}})=>{
+  function bitmap(buf) {
+    const canvas=new OffscreenCanvas(buf.w,buf.h);
+    canvas.getContext('2d').putImageData(new ImageData(buf.rgba(),buf.w,buf.h),0,0);
+    return canvas.transferToImageBitmap();
+  }
+  if (kind==='chunk') {
+    const canvas=bitmap(Sky.terrain.bakeBuf(island,...args));
+    self.postMessage({key,kind,canvas},[canvas]);
+    return;
+  }
+  const models=args.map(([box,entry])=>{
+    const model=Sky.architecture.bake(island,box,entry);
+    const {x,y,base,w,h,sign,name}=model;
+    return {x,y,base,w,h,sign,name,canvas:bitmap(model.buf)};
+  }).sort((a,b)=>a.base-b.base);
+  self.postMessage({key,kind,models},models.map(model=>model.canvas));
+};
+
+</script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span>SKY RAFT</span><span class="brand-divider"></span><span class="site-name">北航空中求生</span></div>
+      <button id="audio" class="sound-button" type="button" aria-pressed="false"><i aria-hidden="true"></i><span>音效关闭</span></button>
+      <button id="fullscreen" class="sound-button" type="button" aria-pressed="false"><i aria-hidden="true"></i><span>全屏</span></button>
+    </header>
+    <section class="viewport" aria-label="北航空中求生游戏画面">
+      <canvas id="scene" width="1280" height="720" tabindex="-1" aria-label="学院路空岛游戏画面"></canvas>
+      <div class="touch-ui" id="touch-ui">
+        <div class="touch-joystick" id="joystick" aria-label="移动摇杆"><span class="stick" id="stick"></span></div>
+        <button class="tbtn touch-sprint" id="t-sprint" type="button">冲刺</button>
+        <button class="tbtn touch-roll" id="t-roll" type="button">翻滚</button>
+        <div class="touch-fire">
+          <button class="tbtn fire-main" id="t-fire" type="button">近战</button>
+          <button class="tbtn fire-alt" id="t-alt" type="button">远程</button>
+        </div>
+        <div class="touch-actions">
+          <button class="tbtn" id="t-interact" type="button">交互</button>
+          <button class="tbtn" id="t-item" type="button">道具</button>
+          <button class="tbtn" id="t-b" type="button">整备</button>
+          <button class="tbtn" id="t-m" type="button">航图</button>
+          <button class="tbtn" id="t-g" type="button">图鉴</button>
+          <button class="tbtn" id="t-pause" type="button">暂停</button>
+        </div>
+        <div class="rotate-hint" id="rotate-hint">↻ 横屏体验更佳</div>
+      </div>
+      <div class="intro" id="menu">
+        <canvas id="cover-art" width="1280" height="720" aria-hidden="true"></canvas>
+        <div class="intro-content">
+          <div class="eyebrow"><i></i> 第一章 · 学院路空岛篇</div>
+          <h1>北航空中<br><em>求生</em></h1>
+          <p class="prologue">2024 年 11 月 10 日，程设期末前夜。<br>图书馆一层，我趴在程设课本上睡着了。</p>
+          <p class="prologue">闭馆音乐放到第三遍，钟停在 03:10。<br>再睁眼，学院路裂成了 22 座浮空岛。</p>
+          <div class="start-buttons">
+            <button type="button" id="start" class="primary">开始游戏 <span aria-hidden="true">▶</span></button>
+            <button type="button" id="continue" class="secondary" hidden>继续游戏</button>
+          </div>
+          <button type="button" id="start-sandbox" class="text-button">调试模式 <span aria-hidden="true">↗</span></button>
+          <button type="button" id="scores" class="text-button">本地排行榜 <span aria-hidden="true">↗</span></button>
+          
+        </div>
+        <div class="title-loc"><span>↑ N</span> 学院路校区</div>
+      </div>
+      <div class="hud" id="hud" hidden>
+        <div class="dashboard">
+          <div class="gauges">
+            <div class="meter health"><div><span>生命</span><strong id="hp-text">100</strong></div><span class="track"><i id="hp-fill"></i></span></div>
+            <div class="meter food"><div><span>饱食</span><strong id="hunger-text">100</strong></div><span class="track"><i id="hunger-fill"></i></span></div>
+            <div class="meter energy" id="energy-meter"><div><span>电量</span><strong id="energy-text">10.0</strong></div><span class="track"><i id="energy-fill"></i></span></div>
+            <div class="meter durability"><div><span>耐久</span><strong id="dur-text">100%</strong></div><span class="track"><i id="dur-fill"></i></span></div>
+          </div>
+          <div class="tools-hud">
+            <div class="top-tools">
+              <div class="fold"><span>空间折叠</span><strong id="timer">03:10</strong></div>
+              <button type="button" id="pause" class="square" aria-label="暂停">Ⅱ</button>
+            </div>
+            <button id="mini-button" class="mini-button" type="button" aria-label="打开学院路地图">
+              <canvas id="mini" width="142" height="95" aria-hidden="true"></canvas>
+              <div id="mini-distance" class="mini-distance"></div>
+            </button>
+          </div>
+        </div>
+        <div class="location" id="location"><i></i><span id="place">求是广场</span><small id="flight-status">停泊充能</small></div>
+        <div class="air-hud" id="air-hud" hidden>
+          <div><span id="air-radar">雷达 Lv0</span><strong id="air-lock">无接触</strong></div>
+          <small><span id="air-weapons">机枪 Lv0</span><span>左键机炮 · 右键导弹</span></small>
+          <div class="air-cooldown"><span id="air-gun-cd">机炮 就绪</span><span id="air-missile-cd">导弹 就绪</span><span id="air-roll-cd">翻滚 就绪 · Space</span></div>
+          <div class="air-heat"><span>电机热</span><i><b id="air-heat-fill"></b></i><strong id="air-heat-text">0% · 散热 Lv0</strong></div>
+        </div>
+        <div class="wingman-hud" id="wingman-hud" hidden>
+          <header><span>僚机状态</span><small>1 避战 · 2 侦察 · 3 进攻 · 4 待命 · R 召回</small></header>
+          <div id="wingman-list"></div>
+        </div>
+        <div class="boss-hud" id="boss-hud" hidden>
+          <div><span>黑寡妇 P-61</span><strong id="boss-text">1000 / 1000</strong></div>
+          <span class="track"><i id="boss-fill"></i></span>
+          <small id="boss-state"></small>
+        </div>
+        <div id="canteen-status" class="raid" hidden><span>蓝白学生</span><strong id="canteen-count"></strong></div>
+        <div class="toast" id="toast" role="status" hidden></div>
+        <div class="interaction" id="hint" hidden><kbd>E</kbd> <span id="hint-text"></span></div>
+        <pre class="debug" id="debug" hidden></pre>
+        <div class="lower">
+          <section class="mission" id="mission" aria-label="当前任务">
+            <span id="mission-id" class="mission-badge">01</span><strong id="mission-text"></strong>
+          </section>
+        </div>
+        <div class="loadout">
+          <button type="button" id="gear" class="gear-bar" aria-label="打开装备整备"><span id="weapon-one"></span><span id="weapon-two"></span><span id="quick-one"></span><span id="quick-two"></span></button>
+          <div id="materials" class="materials"></div>
+          <button type="button" id="stamps" class="card" aria-label="打开校园图鉴"><span id="card-text"></span><span id="stamp-text"></span></button>
+        </div>
+      </div>
+      <section class="story-layer" id="story" hidden aria-live="polite" aria-label="剧情文字">
+        <div class="story-card" id="story-card" role="dialog" tabindex="-1" aria-label="点击继续剧情">
+          <div class="story-meta">
+            <span id="story-kicker">序章 · 折叠之前</span>
+            <span id="story-progress">01 / 13</span>
+          </div>
+          <p id="story-text"></p>
+          <button type="button" id="story-next">点击继续 <span aria-hidden="true">▾</span></button>
+        </div>
+      </section>
+      <aside class="dev-console" id="console" hidden aria-label="开发控制台">
+        <header class="console-head">
+          <span><i></i> FLIGHT CONTROL</span>
+          <small>开发控制台</small>
+          <button type="button" id="console-close" aria-label="关闭控制台">×</button>
+        </header>
+        <pre class="console-output" id="console-output" aria-live="polite"></pre>
+        <form class="console-form" id="console-form" autocomplete="off">
+          <span aria-hidden="true">&gt;</span>
+          <input id="console-input" type="text" spellcheck="false" autocomplete="off" aria-label="输入控制台命令" placeholder="输入 help">
+          <button type="submit">执行</button>
+        </form>
+        <footer><span>/ 打开</span><span>Esc 关闭</span><span>↑ / ↓ 历史</span></footer>
+      </aside>
+      <div class="modal-backdrop" id="backdrop" hidden>
+        <section class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+          <header class="panel-head"><div><div id="panel-kicker"></div><h2 id="panel-title"></h2></div><button type="button" class="square" id="close" aria-label="关闭面板">×</button></header>
+          <div id="panel-body"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="js/data.js" defer></script>
+  <script src="js/assets.js" defer></script>
+  <script src="js/map.js" defer></script>
+  <script src="js/flight.js" defer></script>
+  <script src="js/campus.js" defer></script>
+  <script src="js/pixel.js" defer></script>
+  <script src="js/props.js" defer></script>
+  <script src="js/terrain.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/buildings.js" defer></script>
+  <script src="js/architecture.js" defer></script>
+  <script src="js/floors.js" defer></script>
+  <script src="js/indoors.js" defer></script>
+  <script src="js/cover.js" defer></script>
+  <script src="js/progression.js" defer></script>
+  <script src="js/render.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/combat.js" defer></script>
+  <script src="js/npc.js" defer></script>
+  <script src="js/creatures.js" defer></script>
+  <script src="js/boss.js" defer></script>
+  <script src="js/events.js" defer></script>
+  <script src="js/wingman.js" defer></script>
+  <script src="js/aircombat.js" defer></script>
+  <script src="js/music.js" defer></script>
+  <script src="js/sfx.js" defer></script>
+  <script src="js/game.js" defer></script>
+  <script src="js/console.js" defer></script>
+  <script src="js/prologue.js" defer></script>
+  <script src="js/ui.js" defer></script>
+  <script src="js/main.js" defer></script>
+  <script src="js/touch.js" defer></script>
+</body>
+</html>
