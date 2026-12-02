@@ -1,0 +1,68 @@
+{
+  "format": "eight-direction 2.5D sprite sheets",
+  "directions": ["e", "se", "s", "sw", "w", "nw", "n", "ne"],
+  "singleFrameSize": [256, 256],
+  "formationFrameSize": [384, 256],
+  "background": "transparent",
+  "runtimeMode": "independent-entities",
+  "compositeSheetsPreviewOnly": true,
+  "formationSlots": [
+    { "x": -58, "y": -52, "space": "local-aircraft" },
+    { "x": -58, "y": 55, "space": "local-aircraft" }
+  ],
+  "levels": [
+    {
+      "level": 2,
+      "name": "北京一号",
+      "singleSheet": "lv2-beijing1-8dir.png",
+      "formationSheet": "lv2-beijing1-formation-8dir.png",
+      "companions": 0,
+      "displaySize": [96, 64],
+      "collisionRadius": 27
+    },
+    {
+      "level": 3,
+      "name": "北京一号 + 北京五号无人僚机",
+      "mainSheet": "lv2-beijing1-8dir.png",
+      "wingmanSheet": "beijing5-wingman-8dir.png",
+      "previewSheet": "lv3-beijing1-one-wingman-8dir.png",
+      "companions": 1,
+      "wingmen": [
+        {
+          "id": "wingman-a",
+          "sheet": "beijing5-wingman-8dir.png",
+          "formationSlot": 0,
+          "drawOrder": "before-main"
+        }
+      ],
+      "mainDisplaySize": [96, 64],
+      "wingmanDisplaySize": [76, 51],
+      "formationDisplaySize": [144, 96]
+    },
+    {
+      "level": 4,
+      "name": "北京一号 + 两架北京五号无人僚机",
+      "mainSheet": "lv2-beijing1-8dir.png",
+      "wingmanSheet": "beijing5-wingman-8dir.png",
+      "previewSheet": "lv4-beijing1-two-wingmen-8dir.png",
+      "companions": 2,
+      "wingmen": [
+        {
+          "id": "wingman-a",
+          "sheet": "beijing5-wingman-8dir.png",
+          "formationSlot": 0,
+          "drawOrder": "before-main"
+        },
+        {
+          "id": "wingman-b",
+          "sheet": "beijing5-wingman-8dir.png",
+          "formationSlot": 1,
+          "drawOrder": "before-main"
+        }
+      ],
+      "mainDisplaySize": [96, 64],
+      "wingmanDisplaySize": [68, 45],
+      "formationDisplaySize": [176, 117]
+    }
+  ]
+}
