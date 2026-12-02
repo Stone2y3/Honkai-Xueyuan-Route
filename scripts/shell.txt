@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101e27">
+  <meta name="description" content="北航空中求生。驾驶太阳能飞床，穿过折叠后的北航学院路校区。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+  <title>北航空中求生 · 学院路空岛篇</title>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span>SKY RAFT</span><span class="brand-divider"></span><span class="site-name">北航空中求生</span></div>
+      <button id="audio" class="sound-button" type="button" aria-pressed="false"><i aria-hidden="true"></i><span>音效关闭</span></button>
+      <button id="fullscreen" class="sound-button" type="button" aria-pressed="false"><i aria-hidden="true"></i><span>全屏</span></button>
+    </header>
+    <section class="viewport" aria-label="北航空中求生游戏画面">
+      <canvas id="scene" width="1280" height="720" tabindex="-1" aria-label="学院路空岛游戏画面"></canvas>
+      <div class="touch-ui" id="touch-ui">
+        <div class="touch-joystick" id="joystick" aria-label="移动摇杆"><span class="stick" id="stick"></span></div>
+        <button class="tbtn touch-sprint" id="t-sprint" type="button">冲刺</button>
+        <button class="tbtn touch-roll" id="t-roll" type="button">翻滚</button>
+        <div class="touch-fire">
+          <button class="tbtn fire-main" id="t-fire" type="button">近战</button>
+          <button class="tbtn fire-alt" id="t-alt" type="button">远程</button>
+        </div>
+        <div class="touch-actions">
+          <button class="tbtn" id="t-interact" type="button">交互</button>
+          <button class="tbtn" id="t-item" type="button">道具</button>
+          <button class="tbtn" id="t-b" type="button">整备</button>
+          <button class="tbtn" id="t-m" type="button">航图</button>
+          <button class="tbtn" id="t-g" type="button">图鉴</button>
+          <button class="tbtn" id="t-pause" type="button">暂停</button>
+        </div>
+        <div class="rotate-hint" id="rotate-hint">↻ 横屏体验更佳</div>
+      </div>
+      <div class="intro" id="menu">
+        <canvas id="cover-art" width="1280" height="720" aria-hidden="true"></canvas>
+        <div class="intro-content">
+          <div class="eyebrow"><i></i> 第一章 · 学院路空岛篇</div>
+          <h1>北航空中<br><em>求生</em></h1>
+          <p class="prologue">2024 年 11 月 10 日，程设期末前夜。<br>图书馆一层，我趴在程设课本上睡着了。</p>
+          <p class="prologue">闭馆音乐放到第三遍，钟停在 03:10。<br>再睁眼，学院路裂成了 22 座浮空岛。</p>
+          <div class="start-buttons">
+            <button type="button" id="start" class="primary">开始游戏 <span aria-hidden="true">▶</span></button>
+            <button type="button" id="continue" class="secondary" hidden>继续游戏</button>
+          </div>
+          <button type="button" id="start-sandbox" class="text-button">调试模式 <span aria-hidden="true">↗</span></button>
+          <button type="button" id="scores" class="text-button">本地排行榜 <span aria-hidden="true">↗</span></button>
+          
+        </div>
+        <div class="title-loc"><span>↑ N</span> 学院路校区</div>
+      </div>
+      <div class="hud" id="hud" hidden>
+        <div class="dashboard">
+          <div class="gauges">
+            <div class="meter health"><div><span>生命</span><strong id="hp-text">100</strong></div><span class="track"><i id="hp-fill"></i></span></div>
+            <div class="meter food"><div><span>饱食</span><strong id="hunger-text">100</strong></div><span class="track"><i id="hunger-fill"></i></span></div>
+            <div class="meter energy" id="energy-meter"><div><span>电量</span><strong id="energy-text">10.0</strong></div><span class="track"><i id="energy-fill"></i></span></div>
+            <div class="meter durability"><div><span>耐久</span><strong id="dur-text">100%</strong></div><span class="track"><i id="dur-fill"></i></span></div>
+          </div>
+          <div class="tools-hud">
+            <div class="top-tools">
+              <div class="fold"><span>空间折叠</span><strong id="timer">03:10</strong></div>
+              <button type="button" id="pause" class="square" aria-label="暂停">Ⅱ</button>
+            </div>
+            <button id="mini-button" class="mini-button" type="button" aria-label="打开学院路地图">
+              <canvas id="mini" width="142" height="95" aria-hidden="true"></canvas>
+              <div id="mini-distance" class="mini-distance"></div>
+            </button>
+          </div>
+        </div>
+        <div class="location" id="location"><i></i><span id="place">求是广场</span><small id="flight-status">停泊充能</small></div>
+        <div class="air-hud" id="air-hud" hidden>
+          <div><span id="air-radar">雷达 Lv0</span><strong id="air-lock">无接触</strong></div>
+          <small><span id="air-weapons">机枪 Lv0</span><span>左键机炮 · 右键导弹</span></small>
+          <div class="air-cooldown"><span id="air-gun-cd">机炮 就绪</span><span id="air-missile-cd">导弹 就绪</span><span id="air-roll-cd">翻滚 就绪 · Space</span></div>
+          <div class="air-heat"><span>电机热</span><i><b id="air-heat-fill"></b></i><strong id="air-heat-text">0% · 散热 Lv0</strong></div>
+        </div>
+        <div class="wingman-hud" id="wingman-hud" hidden>
+          <header><span>僚机状态</span><small>1 避战 · 2 侦察 · 3 进攻 · 4 待命 · R 召回</small></header>
+          <div id="wingman-list"></div>
+        </div>
+        <div class="boss-hud" id="boss-hud" hidden>
+          <div><span>黑寡妇 P-61</span><strong id="boss-text">1000 / 1000</strong></div>
+          <span class="track"><i id="boss-fill"></i></span>
+          <small id="boss-state"></small>
+        </div>
+        <div id="canteen-status" class="raid" hidden><span>蓝白学生</span><strong id="canteen-count"></strong></div>
+        <div class="toast" id="toast" role="status" hidden></div>
+        <div class="interaction" id="hint" hidden><kbd>E</kbd> <span id="hint-text"></span></div>
+        <pre class="debug" id="debug" hidden></pre>
+        <div class="lower">
+          <section class="mission" id="mission" aria-label="当前任务">
+            <span id="mission-id" class="mission-badge">01</span><strong id="mission-text"></strong>
+          </section>
+        </div>
+        <div class="loadout">
+          <button type="button" id="gear" class="gear-bar" aria-label="打开装备整备"><span id="weapon-one"></span><span id="weapon-two"></span><span id="quick-one"></span><span id="quick-two"></span></button>
+          <div id="materials" class="materials"></div>
+          <button type="button" id="stamps" class="card" aria-label="打开校园图鉴"><span id="card-text"></span><span id="stamp-text"></span></button>
+        </div>
+      </div>
+      <section class="story-layer" id="story" hidden aria-live="polite" aria-label="剧情文字">
+        <div class="story-card" id="story-card" role="dialog" tabindex="-1" aria-label="点击继续剧情">
+          <div class="story-meta">
+            <span id="story-kicker">序章 · 折叠之前</span>
+            <span id="story-progress">01 / 13</span>
+          </div>
+          <p id="story-text"></p>
+          <button type="button" id="story-next">点击继续 <span aria-hidden="true">▾</span></button>
+        </div>
+      </section>
+      <aside class="dev-console" id="console" hidden aria-label="开发控制台">
+        <header class="console-head">
+          <span><i></i> FLIGHT CONTROL</span>
+          <small>开发控制台</small>
+          <button type="button" id="console-close" aria-label="关闭控制台">×</button>
+        </header>
+        <pre class="console-output" id="console-output" aria-live="polite"></pre>
+        <form class="console-form" id="console-form" autocomplete="off">
+          <span aria-hidden="true">&gt;</span>
+          <input id="console-input" type="text" spellcheck="false" autocomplete="off" aria-label="输入控制台命令" placeholder="输入 help">
+          <button type="submit">执行</button>
+        </form>
+        <footer><span>/ 打开</span><span>Esc 关闭</span><span>↑ / ↓ 历史</span></footer>
+      </aside>
+      <div class="modal-backdrop" id="backdrop" hidden>
+        <section class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+          <header class="panel-head"><div><div id="panel-kicker"></div><h2 id="panel-title"></h2></div><button type="button" class="square" id="close" aria-label="关闭面板">×</button></header>
+          <div id="panel-body"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="js/data.js" defer></script>
+  <script src="js/assets.js" defer></script>
+  <script src="js/map.js" defer></script>
+  <script src="js/flight.js" defer></script>
+  <script src="js/campus.js" defer></script>
+  <script src="js/pixel.js" defer></script>
+  <script src="js/props.js" defer></script>
+  <script src="js/terrain.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/buildings.js" defer></script>
+  <script src="js/architecture.js" defer></script>
+  <script src="js/floors.js" defer></script>
+  <script src="js/indoors.js" defer></script>
+  <script src="js/cover.js" defer></script>
+  <script src="js/progression.js" defer></script>
+  <script src="js/render.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/combat.js" defer></script>
+  <script src="js/npc.js" defer></script>
+  <script src="js/creatures.js" defer></script>
+  <script src="js/boss.js" defer></script>
+  <script src="js/events.js" defer></script>
+  <script src="js/wingman.js" defer></script>
+  <script src="js/aircombat.js" defer></script>
+  <script src="js/music.js" defer></script>
+  <script src="js/sfx.js" defer></script>
+  <script src="js/game.js" defer></script>
+  <script src="js/console.js" defer></script>
+  <script src="js/prologue.js" defer></script>
+  <script src="js/ui.js" defer></script>
+  <script src="js/main.js" defer></script>
+  <script src="js/touch.js" defer></script>
+</body>
+</html>
