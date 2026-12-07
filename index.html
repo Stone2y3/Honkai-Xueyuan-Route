@@ -841,9 +841,9 @@ const Sky={};
       for(const c of [35,57]) path([[22,c],[78,c]],lw(1.4));
       b.frame(X(38),Y(34),X(23),Y(23),C.courtLine);
     } else if(id==='main_hall'){
-      grassRect(X(54),Y(10),X(40),Y(76));
-      for(const c of [28,65]){path([[54,c-13],[74,c],[94,c-13]],lw(2));path([[54,c+15],[74,c],[94,c+15]],lw(2));}
-      path([[52,47],[94,47]],lw(2.1));
+      grassRect(X(6),Y(10),X(40),Y(76));
+      for(const c of [28,65]){path([[6,c-13],[26,c],[46,c-13]],lw(2));path([[6,c+15],[26,c],[46,c+15]],lw(2));}
+      path([[6,47],[48,47]],lw(2.1));
     } else if(id==='library'){
       grassRect(X(78),Y(9),X(14),Y(69));path([[84,10],[87,29],[81,43],[85,64],[84,77]],lw(1.8));
       path([[7,80],[90,80],[90,86]],lw(2.3));
@@ -1169,6 +1169,7 @@ self.onmessage=({data:{key,kind,island,args}})=>{
 };
 
 </script>
+<script type="application/json" id="release-notes">[{"version":"1.1.1","notes":"版本 1.1.1\n\n在线排行榜准备\n在现有本地排行榜的基础上，整理在线排行榜接入方案。在线排行榜将只公开玩家自行填写的名称与通关分数，按分数从高到低展示前十名；不收集头像、邮箱或其他个人资料。\n\n本版本先保留原有本地排行榜和通关结算逻辑，不会在尚未配置云端项目时伪装成已经联网。在线排行榜需要绑定项目专属的 Supabase Project URL 与 Publishable Key，并在 Supabase 中建立数据表及访问策略后才能启用。相关配置完成后，再接入成绩提交、排行榜读取与自动刷新。\n\n兼容性与安全\n不改动现有存档格式、地图、战斗、任务及离线运行方式。在线版需通过 HTTPS 网站访问；直接双击本地 HTML 文件仍可继续游玩，但无法使用云端排行榜。前端只允许使用 Publishable Key，不得将 Secret Key 或 Service Role Key 写入网页代码。"},{"version":"1.1","notes":"版本 1.1\n\n校园地图与贴图\n主中楼改名为「主M楼」。主楼移到主北楼、主M楼和主南楼的东侧，配套步道同步调整。读取旧存档时会保留玩家在主M楼的原楼层。\n清理士兵待机、行走和举枪贴图中的残留阴影。\n\n霓虹交易终端\n原有兑换入口已换成霓虹交易终端。学二食堂 3F、合一楼 4F、北区食堂 3F 的终端设在下楼梯左侧。晨兴音乐厅的终端设在 2F 北墙与栏杆之间。\n终端使用透明贴图，尺寸已放大，并设有底座碰撞。靠近时显示「交易」，按 E 可进入并选择「购买」或「出售」。交易暂用食堂券结算。晨兴音乐厅的首次购买仍计入主线，可用 3 张食堂券购买交易币。\n\n任务书与操作修复\n任务书页面已放大，支持左右方向键翻页。阅读时按 WASD 可关闭任务书并移动角色。修复了小地图导致人物移动、转向和攻击卡住的问题。\n\n道具贴图与调整\n更换了塑料、金属、电路、食堂券及多种怪物掉落的贴图，并加入交易币、食堂饭等新道具。悬停道具可查看贴图、名称和说明，新版说明暂用「效果：待定」，描述显示道具名。\n移除了航模螺旋桨、扩音喇叭、旧电池、铝热剂、绝缘胶带、附中校服、体育老师哨、备用电机、碳纤维桨、铜管共鸣器、追光灯、定音叉、返场安可、毕业演出海报和便携太阳能板。Lv4 载具升级和武器强化改用现有材料。\n\n敌人掉落\n击败蓝白学生后可获得破损学生卡。书怪、袜子怪和步枪兵也有专属掉落，靠近后按 E 拾取。楼内步枪守卫与 Boss 增援步枪兵共用一种掉落物。黑寡妇 P-61、F-84、F-86 和 B-29 的专属掉落已移除，原有的敌机击落奖励和残骸回收仍可获得。"},{"version":"1.0","notes":"版本 1.0\n\n背包与快捷栏\n按 I 或点击「背包」打开三行九列的背包。下方有两个武器槽和四个道具槽。拖动或依次点击两个格子即可移动或交换物品。装备后的物品只显示在快捷栏，材料与同类道具可堆叠。物品类型超过一页时可翻页。\n\n任务书\n按 J 或点击「任务」打开任务书。原主线的十一项任务各有一页。检查条件并提交后，可翻到下一项，也可回看已提交的任务。食堂券任务会检查背包中的数量，提交不会扣除食堂券。\n\n敌人掉落\n击败蓝白学生、书怪、袜子怪、步枪守卫、Boss 增援步枪兵、敌机和黑寡妇后，可拾取各自的专属掉落物。靠近后按 E 拾取。掉落物暂用紫色像素包裹表示。\n\n更新公告\n标题菜单加入「更新公告」，可随时查阅版本内容。"}]</script>
 </head>
 <body>
   <main class="shell">
@@ -1209,6 +1210,7 @@ self.onmessage=({data:{key,kind,island,args}})=>{
             <button type="button" id="continue" class="secondary" hidden>继续游戏</button>
           </div>
           <button type="button" id="start-sandbox" class="text-button">调试模式 <span aria-hidden="true">↗</span></button>
+          <button type="button" id="updates" class="text-button">更新公告</button>
           <button type="button" id="scores" class="text-button">本地排行榜 <span aria-hidden="true">↗</span></button>
           
         </div>
@@ -1254,12 +1256,15 @@ self.onmessage=({data:{key,kind,island,args}})=>{
         <div class="interaction" id="hint" hidden><kbd>E</kbd> <span id="hint-text"></span></div>
         <pre class="debug" id="debug" hidden></pre>
         <div class="lower">
-          <section class="mission" id="mission" aria-label="当前任务">
-            <span id="mission-id" class="mission-badge">01</span><strong id="mission-text"></strong>
-          </section>
+          <button type="button" class="mission" id="mission">任务 <kbd>J</kbd><strong id="quest-status"></strong></button>
+          <button type="button" class="mission" id="inventory">背包 <kbd>I</kbd></button>
         </div>
         <div class="loadout">
-          <button type="button" id="gear" class="gear-bar" aria-label="打开装备整备"><span id="weapon-one"></span><span id="weapon-two"></span><span id="quick-one"></span><span id="quick-two"></span></button>
+          <div class="gear-bar">
+            <button type="button" id="gear" class="hud-slot">整备</button><span id="weapon-one"></span><span id="weapon-two"></span>
+            <button type="button" class="hud-slot" id="quick-one"></button><button type="button" class="hud-slot" id="quick-two"></button>
+            <button type="button" class="hud-slot" id="quick-three"></button><button type="button" class="hud-slot" id="quick-four"></button>
+          </div>
           <div id="materials" class="materials"></div>
           <button type="button" id="stamps" class="card" aria-label="打开校园图鉴"><span id="card-text"></span><span id="stamp-text"></span></button>
         </div>
@@ -1310,7 +1315,10 @@ self.onmessage=({data:{key,kind,island,args}})=>{
   <script src="js/floors.js" defer></script>
   <script src="js/indoors.js" defer></script>
   <script src="js/cover.js" defer></script>
+  <script src="js/inventory.js" defer></script>
+  <script src="js/quests.js" defer></script>
   <script src="js/progression.js" defer></script>
+  <script src="js/trade.js" defer></script>
   <script src="js/render.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/combat.js" defer></script>
@@ -1322,6 +1330,7 @@ self.onmessage=({data:{key,kind,island,args}})=>{
   <script src="js/aircombat.js" defer></script>
   <script src="js/music.js" defer></script>
   <script src="js/sfx.js" defer></script>
+  <script src="js/loot.js" defer></script>
   <script src="js/game.js" defer></script>
   <script src="js/console.js" defer></script>
   <script src="js/prologue.js" defer></script>

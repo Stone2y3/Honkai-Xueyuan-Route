@@ -89,8 +89,6 @@ Sky.SceneEffects = class {
       case 'tap': tone(820, 380, .05, .047); break;
       case 'screwgun': tone(850, 140, .065, .043, 0, 'sawtooth'); burst(2400, 650, .07, .11); break;
       case 'extinguisher': burst(3100, 1250, .36, .16, .025); break;
-      case 'propeller': tone(175, 600, .19, .035, 0, 'sawtooth'); break;
-      case 'megaphone': tone(520, 680, .22, .048, 0, 'square'); break;
       case 'solar_beam': tone(1250, 310, .23, .055); break;
       case 'gun': burst(2600, 550, .063, .17); tone(185, 66, .07, .058); break;
       case 'missile': burst(530, 2750, .29, .19, .028); tone(260, 580, .15, .030); break;

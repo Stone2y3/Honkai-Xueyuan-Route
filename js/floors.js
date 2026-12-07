@@ -31,7 +31,7 @@
     四号楼:config(4,'主体四层，两翼三层；楼梯通向主体。','fourth'),
     五号楼:config(4,'五号楼地上四层；同项目的一馆地上五层。','fifth'),
     主楼:config(6,'主体五层，局部六层。','wiki'),
-    主南楼:config(4,'南翼四层。','wiki'),主北楼:config(4,'北翼四层。','wiki'),主中楼:config(4,'主 M 楼四层。','wiki'),
+    主南楼:config(4,'南翼四层。','wiki'),主北楼:config(4,'北翼四层。','wiki'),主M楼:config(4,'主 M 楼四层。','wiki'),
     new_main:config(11,'七座主塔各十一层，连接副塔六层。楼梯沿主塔开放。','towers'),
     '新主楼 H 座':config(2,'A、G 之间的连桥有两层。游戏用 1F、2F 表示连桥的下层、上层。','bridge',['连桥下层','连桥上层']),
     heyi:config(4,'校方公布的就餐楼层为一至四层。','food',['学一食堂','学一食堂','学四食堂','清真食堂 · 合一厅']),
@@ -56,7 +56,7 @@
     if(f<0)return wing==='游泳馆'?'水处理设备间':'学三食堂';
     return current(g).names[f-1]||({
       class:['教学大厅','研讨教室','实验教学区','绘图教室'][(f-1)%4],
-      hall:f===1?'教学大厅':wing==='主中楼'?'阶梯教室':'教学研讨区',
+      hall:f===1?'教学大厅':wing==='主M楼'?'阶梯教室':'教学研讨区',
       towers:f>6?'科研办公室':f===1?'教学大厅':'教学科研区',
       gym:wing==='乒乓球馆'?(f===1?'球台区':'观赛区'):(f===1?'运动场地':'看台'),
       dorm:f===1?'门厅与信报箱':'居住走廊',library:'学习交流区'
@@ -64,6 +64,7 @@
   }
   function normalize(g){
     if(!g.inside||!g.land)return;
+    if(g.land.id==='main_hall'&&g.p.wing==='主中楼')g.p.wing='主M楼';
     const list=Sky.buildings.entries(g.land);
     if(!list.some(e=>e.name===g.p.wing))g.p.wing=list[0].name;
     const d=current(g),f=g.p.floor;

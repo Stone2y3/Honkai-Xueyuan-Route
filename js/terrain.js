@@ -208,9 +208,9 @@
       for(const c of [35,57]) path([[22,c],[78,c]],lw(1.4));
       b.frame(X(38),Y(34),X(23),Y(23),C.courtLine);
     } else if(id==='main_hall'){
-      grassRect(X(54),Y(10),X(40),Y(76));
-      for(const c of [28,65]){path([[54,c-13],[74,c],[94,c-13]],lw(2));path([[54,c+15],[74,c],[94,c+15]],lw(2));}
-      path([[52,47],[94,47]],lw(2.1));
+      grassRect(X(6),Y(10),X(40),Y(76));
+      for(const c of [28,65]){path([[6,c-13],[26,c],[46,c-13]],lw(2));path([[6,c+15],[26,c],[46,c+15]],lw(2));}
+      path([[6,47],[48,47]],lw(2.1));
     } else if(id==='library'){
       grassRect(X(78),Y(9),X(14),Y(69));path([[84,10],[87,29],[81,43],[85,64],[84,77]],lw(1.8));
       path([[7,80],[90,80],[90,86]],lw(2.3));

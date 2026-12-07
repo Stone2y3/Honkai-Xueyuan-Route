@@ -18,6 +18,10 @@ ${bakeSource.replace(/<\/script/gi,'<\\/script')}
 </script>
 </head>`);
 
+const releases=['1.1.1','1.1','1.0'].map(version=>({version,notes:read(`changelog/v${version}.txt`).trim()}));
+html=html.replace('</head>',()=>`<script type="application/json" id="release-notes">${JSON.stringify(releases).replace(/</g,'\\u003c')}</script>
+</head>`);
+
 const mb=bytes=>(bytes/1048576).toFixed(2)+' MB';
 
 if (!single) {

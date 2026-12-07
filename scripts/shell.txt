@@ -48,6 +48,7 @@
             <button type="button" id="continue" class="secondary" hidden>继续游戏</button>
           </div>
           <button type="button" id="start-sandbox" class="text-button">调试模式 <span aria-hidden="true">↗</span></button>
+          <button type="button" id="updates" class="text-button">更新公告</button>
           <button type="button" id="scores" class="text-button">本地排行榜 <span aria-hidden="true">↗</span></button>
           
         </div>
@@ -93,12 +94,15 @@
         <div class="interaction" id="hint" hidden><kbd>E</kbd> <span id="hint-text"></span></div>
         <pre class="debug" id="debug" hidden></pre>
         <div class="lower">
-          <section class="mission" id="mission" aria-label="当前任务">
-            <span id="mission-id" class="mission-badge">01</span><strong id="mission-text"></strong>
-          </section>
+          <button type="button" class="mission" id="mission">任务 <kbd>J</kbd><strong id="quest-status"></strong></button>
+          <button type="button" class="mission" id="inventory">背包 <kbd>I</kbd></button>
         </div>
         <div class="loadout">
-          <button type="button" id="gear" class="gear-bar" aria-label="打开装备整备"><span id="weapon-one"></span><span id="weapon-two"></span><span id="quick-one"></span><span id="quick-two"></span></button>
+          <div class="gear-bar">
+            <button type="button" id="gear" class="hud-slot">整备</button><span id="weapon-one"></span><span id="weapon-two"></span>
+            <button type="button" class="hud-slot" id="quick-one"></button><button type="button" class="hud-slot" id="quick-two"></button>
+            <button type="button" class="hud-slot" id="quick-three"></button><button type="button" class="hud-slot" id="quick-four"></button>
+          </div>
           <div id="materials" class="materials"></div>
           <button type="button" id="stamps" class="card" aria-label="打开校园图鉴"><span id="card-text"></span><span id="stamp-text"></span></button>
         </div>
@@ -149,7 +153,10 @@
   <script src="js/floors.js" defer></script>
   <script src="js/indoors.js" defer></script>
   <script src="js/cover.js" defer></script>
+  <script src="js/inventory.js" defer></script>
+  <script src="js/quests.js" defer></script>
   <script src="js/progression.js" defer></script>
+  <script src="js/trade.js" defer></script>
   <script src="js/render.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/combat.js" defer></script>
@@ -161,6 +168,7 @@
   <script src="js/aircombat.js" defer></script>
   <script src="js/music.js" defer></script>
   <script src="js/sfx.js" defer></script>
+  <script src="js/loot.js" defer></script>
   <script src="js/game.js" defer></script>
   <script src="js/console.js" defer></script>
   <script src="js/prologue.js" defer></script>

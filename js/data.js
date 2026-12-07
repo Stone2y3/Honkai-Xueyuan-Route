@@ -187,55 +187,35 @@ const Sky = {};
       item:{name:'漂浮道具',color:'#d8b6e9',cooldown:45},
     },
     items:{
-      energy_bar:'能量棒', old_battery:'旧电池', solar_patch:'便携太阳能板',
-      thermite:'铝热剂', tape:'绝缘胶带', bandage:'创可贴', thermos:'保温桶',
-      uniform:'附中校服', whistle:'体育老师哨', spare_motor:'备用电机',
-      carbon_prop:'碳纤维桨', brass_resonator:'铜管共鸣器',
-      spotlight:'追光灯', tuning_fork:'定音叉', encore:'返场安可', poster:'毕业演出海报',
+      energy_bar:'能量棒', bandage:'创可贴', thermos:'保温桶',
     },
-    passiveItems:['spare_motor','carbon_prop','brass_resonator','poster'],
+    passiveItems:[],
     itemSources:{
-      energy_bar:'主楼、新主楼、食堂、体育馆等岛内打捞点的随机道具掉落；通用补给池也可能出现。',
-      old_battery:'新主楼、北区食堂、3 号教学楼和通用补给池的随机道具掉落。',
-      solar_patch:'北区食堂和通用补给池的随机道具掉落。',
-      thermite:'主楼、新主楼、4 号教学楼和通用补给池的随机道具掉落。',
-      tape:'主楼、3 号教学楼、图书馆和通用补给池的随机道具掉落。',
-      bandage:'主楼、图书馆和通用补给池的随机道具掉落。',
-      thermos:'学二食堂、合一楼和北区食堂的随机道具掉落。',
-      uniform:'北区食堂道具池；击退北区食堂学生时也有概率获得。',
-      whistle:'体育馆、田径场道具池。',
-      spare_motor:'主楼、新主楼道具池。',
-      carbon_prop:'新主楼、4 号教学楼道具池。',
-      brass_resonator:'晨兴音乐厅兑换站购买。',
-      spotlight:'晨兴音乐厅兑换站购买。',
-      tuning_fork:'晨兴音乐厅兑换站购买。',
-      encore:'晨兴音乐厅兑换站购买。',
-      poster:'晨兴音乐厅兑换站购买。',
+      energy_bar:'食堂和通用补给点随机获得。',
+      bandage:'主楼、图书馆、宿舍和通用补给点随机获得。',
+      thermos:'学二食堂、合一楼与宿舍补给点随机获得。',
     },
     weaponSources:{
       tray:'初始武器。',
       slingshot:'初始武器。',
       screwgun:'主楼、新主楼道具池。',
-      extinguisher:'学二食堂、合一楼、北区食堂和主楼道具池。',
-      propeller:'新主楼道具池。',
-      megaphone:'晨兴音乐厅兑换站购买。',
+      extinguisher:'学二食堂、合一楼、北区食堂道具池。',
       solar_beam:'晨兴音乐厅兑换站购买。',
     },
     itemPools:{
-      main_hall:[.12,'thermite','bandage','spare_motor','tape','screwgun'],
-      new_main:[.15,'spare_motor','carbon_prop','old_battery','thermite','propeller','screwgun'],
+      main_hall:[.12,'bandage','screwgun'],
+      new_main:[.15,'screwgun'],
       canteen2:[.08,'thermos','energy_bar','extinguisher'],
-      heyi:[.1,'thermos','energy_bar','old_battery','extinguisher'],
-      north_canteen:[.12,'old_battery','uniform','solar_patch','extinguisher'],
-      teach_4:[.1,'carbon_prop','thermite'], teach_3:[.06,'old_battery','tape'],
-      library:[.06,'bandage','tape'], dorm_south:[.05,'bandage','thermos'],
-      dorm_north:[.05,'bandage','thermos'], gym:[.1,'whistle'], stadium:[.08,'whistle'],
-      common:[.03,'energy_bar','tape','bandage'],
+      heyi:[.1,'thermos','energy_bar','extinguisher'],
+      north_canteen:[.12,'extinguisher'],
+      library:[.06,'bandage'], dorm_south:[.05,'bandage','thermos'],
+      dorm_north:[.05,'bandage','thermos'], gym:[.1],
+      common:[.03,'energy_bar','bandage'],
     },
     prices:{
       bench2:{plastic:5,metal:3}, bench3:{metal:8,circuit:3},
       bed2:{metal:4,plastic:6,circuit:1}, bed3:{metal:8,plastic:10,circuit:3},
-      bed4:{metal:12,circuit:6,brass_resonator:1}, bed5:{metal:18,plastic:14,circuit:9},
+      bed4:{metal:12,circuit:6}, bed5:{metal:18,plastic:14,circuit:9},
       engine:{metal:3,plastic:3,circuit:2}, wing:{plastic:5,metal:3},
       tail:{plastic:3,metal:2,circuit:1},
     },
@@ -248,20 +228,28 @@ const Sky = {};
       tray:{name:'书包横扫',damage:20,rate:1.55,range:56,halfAngle:100*Math.PI/180,form:'swing',art:'bag',knock:72},
       screwgun:{name:'螺丝枪',damage:12,rate:3.2,range:420,form:'shot',ammo:30},
       extinguisher:{name:'灭火器',damage:30,rate:1.2,range:120,form:'cone',ammo:6},
-      propeller:{name:'航模螺旋桨',damage:18,rate:.9,range:260,form:'boomerang'},
-      megaphone:{name:'扩音喇叭',damage:0,rate:.5,range:660,form:'stun',ammo:3},
       solar_beam:{name:'太阳能聚光束',damage:45,rate:1.1,range:520,form:'beam'},
     },
     shop:[
-      ['megaphone',{metal:6,circuit:2,ticket:5},1,'全场短暂眩晕'],
+      ['trade_coin',{ticket:3},1,'兑换一枚交易币'],
       ['solar_beam',{metal:8,circuit:8,ticket:12},1,'贯穿光束 · 3 电量／发'],
-      ['spotlight',{plastic:4,ticket:5},3,'在小地图标亮补给和敌人，持续 15 秒'],
-      ['tuning_fork',{metal:3,ticket:3},5,'下一击贯穿，并使对手眩晕'],
-      ['encore',{ticket:8,circuit:2},3,'回满续航，并免费飞行 8 秒'],
-      ['brass_resonator',{metal:10,circuit:5,ticket:10},1,'飞床 Lv4 升级件'],
-      ['poster',{ticket:3},1,'收藏品 · 解锁演出彩蛋'],
     ],
   });
+  const collectibles=[
+    ['canteen_meal','食堂饭','canteen2'],['pork_rice','五花肉盖饭','canteen2'],
+    ['griddle_rice','烤盘饭','heyi'],['pickled_rice_roll','酸豆角肠粉','north_canteen'],
+    ['trade_coin','交易币','common'],
+    ['student_card_youth','学生卡（青春版）','dorm_south'],
+    ['hacker_computer','黑客电脑','new_main'],['unknown_fist','？？拳','gym'],
+  ];
+  for(const [id,name,pool] of collectibles){
+    Sky.items[id]=name;
+    Sky.passiveItems.push(id);
+    Sky.itemPools[pool].push(id);
+    Sky.itemSources[id]=pool==='common'?'通用补给点随机获得。':
+      Sky.byId[pool].name+'的补给点随机获得。';
+  }
+
   Sky.SMALL_ENEMY_SCALE=2;
   Sky.clamp = (value,min,max) => Math.min(max,Math.max(min,value));
   Sky.distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);

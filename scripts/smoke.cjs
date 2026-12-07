@@ -10,7 +10,7 @@ const runtime=vm.createContext({
   console,
 });
 const root=path.resolve(__dirname,'..');
-const files=['data','assets','map','flight','campus','pixel','props','terrain','art','buildings','architecture','floors','indoors','progression','render','storage','combat','npc','creatures','boss','events','wingman','aircombat','music','sfx','game','console','prologue'];
+const files=['data','assets','map','flight','campus','pixel','props','terrain','art','buildings','architecture','floors','indoors','inventory','quests','progression','trade','render','storage','combat','npc','creatures','boss','events','wingman','aircombat','music','sfx','loot','game','console','prologue'];
 for (const file of files) vm.runInContext(fs.readFileSync(path.join(root,'js',file+'.js'),'utf8'),runtime,{filename:file+'.js'});
 const sky=vm.runInContext('Sky',runtime);
 sky.Renderer=class {};
@@ -402,11 +402,28 @@ for (const a of sky.islands) for (const b of sky.islands) {
 }
 
 const land=sky.byId;
+{
+  const hall=land.main_hall;
+  const [main,...wings]=sky.buildings.plan(hall);
+  assert(wings.every(wing=>main.x>wing.x));
+  assert.deepEqual(Array.from(wings,wing=>wing.name),['主北楼','主M楼','主南楼']);
+  const legacy=new sky.Game({});
+  legacy.reset({inside:hall.id,p:{...sky.door(hall,true),card:4,wing:'主中楼',floor:3},
+    loot:[{id:'loot_soldier',x:hall.cx,y:hall.cy,scope:'main_hall:主中楼:3'}]});
+  assert.equal(legacy.p.wing,'主M楼');
+  assert.equal(legacy.p.floor,3);
+  assert.equal(legacy.loot[0].scope,'main_hall:主M楼:3');
+}
 assert.deepEqual(Array.from(sky.levels,l=>l.energy),[10,17,26,40,52]);
 assert.deepEqual(Array.from(sky.levels,l=>l.name),
   ['太阳能飞床','北京一号','北京一号 · 单僚机','北京一号 · 双僚机','北京一号 · 完整试飞']);
 for(const key of ['beijingOne','beijingFive','f84','f86','b29','p61']) {
-  const m=sky.assets.meta(key), png=fs.readFileSync(path.join(root,m.file));
+  const m=sky.assets.meta(key), file=path.join(root,m.file);
+  if(key==='p61'&&!fs.existsSync(file)){
+    assert(fs.existsSync(path.join(root,sky.assets.meta('p61-patrol').file)));
+    continue;
+  }
+  const png=fs.readFileSync(file);
   const cell=png.readUInt32BE(16)/8;
   assert.equal(m.frames,16);
   assert.equal(png.readUInt32BE(20),cell*(m.frames/8)*(m.parked===undefined?m.phases:m.parked+1));
@@ -455,13 +472,42 @@ assert.match(interact(game),/电路/);
 assert.equal(game.p.stock.circuit,2,'First visit should add a route bonus to the base circuit');
 
 const service=setup(),serviceLand=sky.byId.canteen2;
+for(const [id,top] of [['canteen2',3],['heyi',4],['north_canteen',3]]) {
+  const island=sky.byId[id],wing=sky.buildings.entries(island)[0].name;
+  for(let floor=1;floor<=top;floor++) {
+    const at=sky.trade.marker({land:island,inside:id,p:{wing,floor}});
+    assert.equal(Boolean(at),floor===top,id+' 交易终端只能放在顶楼');
+  }
+}
 service.land=serviceLand;
 service.inside='canteen2';
 Object.assign(service.p,{card:1,wing:sky.buildings.entries(serviceLand)[0].name,floor:1});
-Object.assign(service.p,sky.floors.project(serviceLand,190,128,true));
-assert.match(service.interactable().label,/食堂兑换机/,'The cafeteria counter itself should be interactive');
-assert.equal(sky.indoors.facilityMarker(service)?.kind,'food');
-service.facilityFeedback('food','领取热饭一份');
+assert.equal(sky.trade.marker(service),null);
+service.p.floor=sky.floors.current(service).max;
+const cafeteriaTerminal=sky.trade.marker(service);
+Object.assign(service.p,sky.floors.project(serviceLand,cafeteriaTerminal.x,cafeteriaTerminal.y+5,true));
+const buildingGuard={id:'rifle',hp:1,stun:0,x:service.p.x,y:service.p.y};
+sky.combat.strike(service,buildingGuard,2);
+assert(service.loot.some(node=>node.id==='loot_soldier'));
+assert.equal(service.interactable().label,'交易');
+assert.equal(sky.indoors.facilityMarker(service),null);
+const through=sky.floors.project(serviceLand,cafeteriaTerminal.x,cafeteriaTerminal.y-20,true);
+const blocked=sky.indoors.move(service,through.x,through.y);
+assert(sky.floors.project(serviceLand,blocked.x,blocked.y).y>=cafeteriaTerminal.y);
+service.interactable().act();
+assert.equal(service.openPanel,'trade');
+service.p.stock.ticket=2;
+assert(sky.trade.buy(service,'food'));
+assert.equal(service.p.stock.ticket,1);
+service.p.items.bandage=1;
+assert(sky.trade.sell(service,'bandage'));
+assert.equal(service.p.items.bandage,0);
+assert.equal(service.p.stock.ticket,2);
+assert(!sky.trade.sell(service,'bandage'));
+service.p.floor=2;
+assert.equal(sky.trade.marker(service),null);
+assert(!sky.trade.buy(service,'food'));
+service.p.floor=1;
 assert(service.facilityFx.some(effect=>effect.kind==='food'&&effect.scene.includes('canteen2')),
   'Cafeteria rewards should trigger a food sticker animation');
 const facilityCtx={
@@ -551,6 +597,7 @@ game.mouseButton(2,false);
 game.mouseButton(0,false);
 assert(game.p.canteenTickets>=3,'Canteen tickets should advance through pickups and battle');
 assert(game.p.scared>=5,'The player should be able to repel five blue-white students');
+while(sky.quests.currentIndex(game)<4) assert(sky.quests.submit(game,sky.quests.currentIndex(game)));
 assert.equal(sky.objective(game).id,'05');
 
 game.debugFill();
@@ -567,7 +614,6 @@ const lateUpgrade=setup();
 Object.assign(lateUpgrade.p,{
   bench:3,card:2,manual:true,shopDone:true,parts:['engine'],bossWon:false,
   dur:100,energy:10,stock:{plastic:100,metal:100,circuit:100,ticket:100},
-  items:{brass_resonator:1},
 });
 lateUpgrade.land=sky.byId.plaza;
 lateUpgrade.events.workdown=0;
@@ -576,7 +622,49 @@ assert.equal(lateUpgrade.p.bed,5,'Lv5 must be obtainable before the P-61 fight')
 assert.equal(lateUpgrade.p.bossWon,false);
 assert.equal(sky.levels.length,5);
 assert.equal(Object.keys(sky.itemSources).length,Object.keys(sky.items).length);
+assert.equal(sky.loot.ids.loot_student,'破损学生卡');
+const oldLoot={items:{loot_student:2,student_card_fragment:3,loot_p61:1,loot_f84:1,loot_f86:1,loot_b29:1},
+  bagSlots:['student_card_fragment']};
+sky.loot.migrate(oldLoot);
+assert.equal(oldLoot.items.loot_student,5);
+assert.equal(oldLoot.bagSlots[0],'loot_student');
+for (const key of ['p61','f84','f86','b29']) {
+  const id='loot_'+key;
+  assert(!Object.hasOwn(oldLoot.items,id)&&!Object.hasOwn(sky.loot.ids,id)&&!Object.hasOwn(sky.items,id));
+}
+for(const id of ['plastic','metal','circuit','ticket','loot_code','loot_algebra','loot_analysis',
+  'loot_sock','loot_soldier','canteen_meal','pork_rice','griddle_rice','pickled_rice_roll',
+  'trade_coin','loot_student','student_card_youth','hacker_computer','unknown_fist']) {
+  const file=sky.assets.itemFile(id);
+  assert(file.endsWith('.webp'),id+' should have dedicated artwork');
+  assert(fs.existsSync(path.join(root,file)),file);
+  if(!sky.resources[id]&&!sky.loot.ids[id]){
+    assert(sky.passiveItems.includes(id));
+    assert(Object.values(sky.itemPools).some(pool=>pool.includes(id)),id+' must be obtainable');
+  }
+}
 assert.equal(Object.keys(sky.weaponSources).length,Object.keys(sky.weapons).length);
+{
+  const g=new sky.Game({});
+  g.reset({p:{weapons:{tray:0,slingshot:0,propeller:1,megaphone:2},ammo:{megaphone:3},
+    slots:['propeller','megaphone'],hot:['tape','solar_patch'],
+    items:{tape:2,bandage:1,poster:1,solar_patch:1,loot_rifle:2,loot_soldier:1},
+    bought:{poster:1},shopDone:true,buffs:{tape:80,solar:30,thermos:30}},
+    loot:[{id:'loot_rifle',scope:'plaza',x:10,y:10},{id:'loot_soldier',scope:'plaza',x:10,y:10}]});
+  assert.deepEqual(Array.from(g.p.slots),['tray','slingshot']);
+  assert(g.p.hot.every(id=>id===null));
+  assert.equal(g.p.items.bandage,1);
+  assert.equal(g.p.items.poster,undefined);
+  assert.equal(g.p.ammo.megaphone,undefined);
+  assert.equal(g.p.buffs.tape,undefined);
+  assert.equal(g.p.buffs.solar,undefined);
+  assert.equal(g.p.buffs.thermos,30);
+  assert.equal(g.p.items.solar_patch,undefined);
+  assert.equal(g.p.items.loot_rifle,undefined);
+  assert.equal(g.p.items.loot_soldier,1);
+  assert.deepEqual(Array.from(g.loot,node=>node.id),['loot_soldier']);
+  assert(g.p.shopDone,'已完成的兑换进度应随旧存档保留');
+}
 const repairGame=setup(),repairLand=sky.byId.plaza;
 repairGame.land=repairLand;
 repairGame.inside=null;
@@ -609,22 +697,26 @@ assert.match(bossGate.interactable().label,/黑寡妇/);
 go(game,sky.door(sky.byId.concert));
 assert.match(interact(game),/音乐厅/);
 assert.equal(game.inside,'concert');
-const concertCounter=sky.floors.project(sky.byId.concert,320,139,true);
+assert.equal(sky.trade.marker(game),null);
+game.p.floor=2;
+const concertMarker=sky.trade.marker(game);
+const concertCounter=sky.floors.project(sky.byId.concert,concertMarker.x,concertMarker.y+4,true);
 Object.assign(game.p,concertCounter);
-assert.match(game.interactable().label,/使用晨兴音乐厅兑换站/,
-  'Concert exchange interaction must share the music-facility sticker anchor');
-const concertMarker=sky.indoors.facilityMarker(game);
-assert.equal(concertMarker.kind,'music');
-assert.equal(concertMarker.x,320);
-assert.equal(concertMarker.y,139);
-assert(sky.progress.buy(game,'poster'));
-assert(!sky.progress.buy(game,'poster'),'Sold-out item should not be charged again');
+assert.equal(game.interactable().label,'交易',
+  'Concert exchange interaction must share the trade terminal anchor');
+assert.equal(sky.indoors.facilityMarker(game),null);
+assert.equal(concertMarker.x,220);
+assert.equal(concertMarker.y,135);
+assert(sky.trade.buy(game,'trade_coin'));
+assert(!sky.trade.buy(game,'trade_coin'),'Sold-out item should not be charged again');
 assert(game.p.shopDone);
+game.p.floor=1;
 game.openPanel=null;
 go(game,sky.door(sky.byId.plaza));
 for (const name of ['engine','bench3','wing','tail']) sky.progress.craft(game,name);
 assert.equal(game.p.parts.length,3);
 assert.equal(game.p.card,3);
+while(sky.quests.currentIndex(game)<7) assert(sky.quests.submit(game,sky.quests.currentIndex(game)));
 assert.equal(sky.objective(game).id,'08','Lv5 must be the step immediately before the Boss');
 game.p.bed=5;
 sky.wingman.sync(game);
@@ -848,7 +940,10 @@ assert.equal(game.wingmen.length,2,'Wingmen must return after the boss battle');
 assert.equal(game.state,'play');
 assert.equal(sky.storage.scores().length,0);
 
+while(sky.quests.currentIndex(game)<10) assert(sky.quests.submit(game,sky.quests.currentIndex(game)));
 assert.equal(sky.objective(game).id,'11');
+assert(sky.quests.submit(game,10));
+while(game.interactable()?.label.includes('-掉落物'))interact(game);
 assert.match(interact(game),/驾驶滑翔机离校/);
 assert.equal(game.state,'story');
 assert.match(game.story.title,/七 · 升华/);
@@ -882,6 +977,41 @@ const arenaAim=sky.pointerToWorld({isBoss:true},{x:.5,y:.5});
 assert(Math.abs(arenaAim.x-408)<1e-8&&Math.abs(arenaAim.y-229)<1e-8);
 
 const missions=setup();
+{
+  const g=missions,p=g.p,bag=sky.inventory;
+  assert.equal(p.slots.length,2);
+  assert.equal(p.hot.length,4);
+  g.giveItem('screwgun');
+  const second={kind:'weapon',index:1};
+  assert(bag.equip(p,'screwgun','weapon',1));
+  assert.equal(bag.value(p,second),'screwgun');
+  assert(!bag.sync(p).includes('screwgun'));
+  assert(bag.sync(p).includes('slingshot'));
+  const base={kind:'bag',index:12};
+  assert(bag.move(p,second,base));
+  assert.equal(bag.value(p,second),null);
+  assert.equal(bag.value(p,base),'screwgun');
+  assert(!bag.move(p,base,{kind:'item',index:0}));
+  g.p.items.bandage=2;
+  assert(bag.equip(p,'bandage','item',3));
+  assert(!bag.sync(p).includes('bandage'));
+  assert.equal(bag.count(p,'bandage'),2);
+  press(g,'KeyI');
+  assert.equal(g.openPanel,'inventory');
+  press(g,'KeyJ');
+  assert.equal(g.openPanel,'quests');
+  press(g,'KeyJ');
+  assert.equal(g.openPanel,null);
+  press(g,'KeyJ');
+  const startX=p.x;
+  const move={code:'KeyD',repeat:false,preventDefault(){}};
+  g.key(move,true);
+  assert.equal(g.openPanel,null,'移动键应关闭任务书');
+  step(g,.2);
+  g.key(move,false);
+  assert(p.x>startX,'关闭任务书的同一次按键应继续驱动角色');
+  assert(!sky.quests.canTurn(g,0,1));
+}
 const checkpoints=[
   {},
   {takeoff:true},
@@ -897,6 +1027,15 @@ const checkpoints=[
 ];
 checkpoints.forEach((fields,index)=>{
   Object.assign(missions.p,fields);
+  if(index===3){
+    assert(!sky.quests.submit(missions,2),'餐券不在手上时无法提交');
+    missions.p.stock.ticket=3;
+  }
+  if(index) {
+    assert(sky.quests.submit(missions,index-1));
+    assert(sky.quests.canTurn(missions,index-1,1));
+    assert(sky.quests.canTurn(missions,index,-1));
+  }
   assert.equal(sky.objective(missions).id,String(index+1).padStart(2,'0'));
 });
 const mess=setup();
@@ -1629,7 +1768,7 @@ assert.equal(sandbox.p.card,4);
 assert(Object.values(sandbox.p.stock).every(n=>n===Infinity));
 assert(Object.keys(sky.items).every(id=>sandbox.p.items[id]===Infinity));
 assert(Object.keys(sky.weapons).every(id=>id in sandbox.p.weapons));
-assert(sky.progress.pay(sandbox.p,{plastic:99999,brass_resonator:100}));
+assert(sky.progress.pay(sandbox.p,{plastic:99999,trade_coin:100}));
 sandbox.p.hot[0]='bandage';
 sandbox.p.hp=50;
 sandbox.useItem();
@@ -1646,7 +1785,7 @@ sky.combat.update(sandbox,.025);
 assert.equal(sandbox.p.ammo.screwgun,Infinity);
 assert(sandbox.debugTravel(land.concert));
 sky.buildings.enter(sandbox);
-assert(sky.progress.buy(sandbox,'poster'));
+assert(sky.progress.buy(sandbox,'trade_coin'));
 assert.equal(sandbox.p.stock.ticket,Infinity);
 assert(sandbox.debugTravel(land.museum));
 sky.buildings.enter(sandbox);
@@ -1761,6 +1900,8 @@ const embeddedImage=(mime,data)=>inlined
   ?pack.includes(`data:image/${mime};base64,${data.toString('base64')}`)
   :!pack.includes('data:image/');
 assert.match(pack,/id="start-sandbox"/);
+assert.match(pack,/id="release-notes"/);
+assert.match(pack,/版本 1\.0/);
 for(const audio of ['assets/audio/juebie.m4a','assets/audio/buaa-anthem.m4a','assets/audio/kaze.m4a','assets/audio/underground.m4a']) {
   assert(fs.statSync(path.join(root,audio)).size>1_000_000,audio+' should be a full audio asset');
   assert(everywhere.includes(audio),audio+' should stay available beside the packaged HTML');

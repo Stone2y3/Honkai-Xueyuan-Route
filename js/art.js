@@ -759,8 +759,21 @@
       const puff=P.sprite('puff',()=>P.puff());
       ctx.drawImage(puff,Math.round(x*T-puff.width/2)/T,Math.round(y*T+6*T)/T,puff.width/T,puff.height/T);
     }
+    if(drawItem(ctx,type,x,y+bob,17))return;
     const box=P.sprite('crate:'+type,()=>P.crate(type));
     ctx.drawImage(box,Math.round(x*T-box.width/2)/T,Math.round(y*T+bob*T-box.height)/T,box.width/T,box.height/T);
+  }
+
+  function drawItem(ctx,id,x,y,size) {
+    const img=Sky.assets.get(Sky.assets.itemKey(id));
+    if(!img)return false;
+    const scale=size/Math.max(img.naturalWidth,img.naturalHeight);
+    const w=Math.round(img.naturalWidth*scale),h=Math.round(img.naturalHeight*scale);
+    ctx.save();
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(img,Math.round(x-w/2),Math.round(y-h),w,h);
+    ctx.restore();
+    return true;
   }
 
   function planeFrame(b) {
@@ -844,5 +857,5 @@
     ctx.restore();
   }
 
-  Sky.art={classicAircraft:false,rect,poly,flyingBed,vehicle,wingman,airEnemy,airfield,timeClue,facilitySticker,facilityBurst,airShot,airEffect,radarRing,lockBracket,flyingBedDirection,FLYING_BED_HEIGHT,PARKED_BED_HEIGHT,CHARACTER_MAGNIFICATION,citizen,citizenSize,pickup,plane,surface};
+  Sky.art={classicAircraft:false,rect,poly,flyingBed,vehicle,wingman,airEnemy,airfield,timeClue,facilitySticker,facilityBurst,airShot,airEffect,radarRing,lockBracket,flyingBedDirection,FLYING_BED_HEIGHT,PARKED_BED_HEIGHT,CHARACTER_MAGNIFICATION,citizen,citizenSize,pickup,drawItem,plane,surface};
 })();

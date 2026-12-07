@@ -39,6 +39,7 @@
     enemy.stun=Math.max(enemy.stun,game.elapsed+stun);
     enemy.burn=Math.max(enemy.burn||0,game.elapsed+burn);
     if (enemy.boss && enemy.phase!=='rest' && !stun) power*=.56;
+    const wasAlive=enemy.hp>0;
     const minHp=enemy.boss&&!enemy.angry?enemy.maxHp/2:0;
     enemy.hp=Math.max(minHp,enemy.hp-power);
     enemy.hit=game.elapsed+.13;
@@ -46,6 +47,7 @@
       const d=attackDirection||direction(game);
       Object.assign(enemy,Sky.buildings.roomPoint(enemy.island,enemy.x+d.x*knock,enemy.y+d.y*knock,10));
     }
+    if(wasAlive&&!enemy.hp&&!enemy.boss) Sky.loot.spawn(game,enemy.soldier?'soldier':enemy.island?'student':enemy.id,enemy);
     if (!enemy.hp && enemy.island && !enemy.flee) {
       enemy.flee=game.elapsed+2;
       game.scare(enemy);
@@ -61,7 +63,7 @@
     });
   }
 
-  function areaHit(game,weapon,dir,power,tuned) {
+  function areaHit(game,weapon,dir,power) {
     const p=game.p,form=weapon.form;
     let hits=0;
     for (const enemy of targets(game)) {
@@ -76,7 +78,7 @@
         if (d>weapon.range+radius || !inArc) continue;
       }
       if (weapon.art==='bag') impact(game,enemy,dir,weapon.art);
-      strike(game,enemy,power,form==='stun'?enemy.boss?2:3:tuned?2:0,
+      strike(game,enemy,power,form==='stun'?enemy.boss?2:3:0,
         weapon.knock!==undefined?weapon.knock:(form==='swing'?62:form==='cone'?88:0),form==='beam'?2:0,dir);
       hits++;
     }
@@ -107,13 +109,11 @@
     if (id==='solar_beam' && !game.isBoss) flight.spendEnergy(game,3);
     const dir=direction(game);
     const power=weapon.damage*(upgrade===3?1.44:upgrade>=1?1.2:1);
-    const tuned=p.buffs.tune>t;
-    p.buffs.tune=0;
     const form=weapon.form;
     if (form==='shot' || form==='boomerang') {
       const speed=weapon.speed||(form==='shot'?630:480);
       game.shots.push({x:p.x+dir.x*13,y:p.y+dir.y*13,dx:dir.x,dy:dir.y,speed,power,
-        range:weapon.range,travel:0,hit:new Set(),form,returning:false,tuned,enemy:false,
+        range:weapon.range,travel:0,hit:new Set(),form,returning:false,enemy:false,
         art:weapon.art||null,spin:0,color:id==='screwgun'?'#d3e1b4':'#ffe098'});
       if (weapon.art==='pencil') {
         game.shots[game.shots.length-1].releaseAt=t+Sky.attackFrames.throw.contact;
@@ -122,8 +122,8 @@
     } else {
       const effect={x:p.x,y:p.y,dx:dir.x,dy:dir.y,form,art:weapon.art||null,
         range:weapon.range,start:t,until:t+(weapon.art==='bag'?Sky.attackFrames.swing.end:.2)};
-      if (weapon.art==='bag') effect.pending={weapon,dir,power,tuned};
-      else areaHit(game,weapon,dir,power,tuned);
+      if (weapon.art==='bag') effect.pending={weapon,dir,power};
+      else areaHit(game,weapon,dir,power);
       game.effects.push(effect);
 
     }
@@ -143,11 +143,11 @@
     }
     for (const effect of game.effects) {
       if (effect.pending && t>=effect.start+Sky.attackFrames.swing.contact) {
-        const {weapon,dir,power,tuned}=effect.pending;
+        const {weapon,dir,power}=effect.pending;
         effect.pending=null;
         effect.x=p.x;
         effect.y=p.y;
-        areaHit(game,weapon,dir,power,tuned);
+        areaHit(game,weapon,dir,power);
       }
     }
     game.shots=game.shots.filter(shot=>{
@@ -179,9 +179,9 @@
         }
         impact(game,target,shot,shot.art);
         game.combatSound('tap');
-        strike(game,target,shot.power,shot.tuned?2:0);
+        strike(game,target,shot.power);
         shot.hit.add(target);
-        if (shot.form==='shot' && !shot.tuned) return false;
+        if (shot.form==='shot') return false;
       }
       shot.x=x; shot.y=y; shot.travel+=step;
       if (shot.travel>=shot.range && shot.form==='boomerang' && !shot.returning) {

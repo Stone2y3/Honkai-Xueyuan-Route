@@ -61,7 +61,7 @@
 
   function damage(game, hp, wear) {
     const p=game.p;
-    if (p.buffs.tape<=game.elapsed) p.dur=Math.max(0,p.dur-wear);
+    p.dur=Math.max(0,p.dur-wear);
     p.hp=Math.max(0,p.hp-hp);
   }
 
@@ -81,7 +81,7 @@
     if(!island)return 0;
     const condition=p.dur/stats(p).dur,t=game.elapsed;
     return island.charge*(p.bed>=3?1.2:1)*(condition<.6?.8:1)
-      *(p.buffs.solar>t?2:1)*(game.events.eclipse>t?.5:1)*(game.events.foldEnd>t?.7:1)
+      *(game.events.eclipse>t?.5:1)*(game.events.foldEnd>t?.7:1)
       *(island.id==='concert'&&game.events.show>t?2:1);
   }
 
@@ -393,15 +393,13 @@
       const drain=drainFor(mode,condition,mass,capacity(p),wind);
       const firing=Boolean(game.mouse?.left||game.mouse?.right);
       const regen=generatorOutput(p)*(mode==='hover'?1.25:mode==='sprint'?.5:1)*(firing?.75:1);
-      if (wind.wall && !p.wall && p.buffs.encore<=t && !p.glide) {
+      if (wind.wall && !p.wall && !p.glide) {
         game.pulse(`穿过东侧风墙 · 电量 −${WALL_COST}`,'warn');
         spendEnergy(game,WALL_COST);
       }
-      if (p.buffs.encore<=t) {
-        const net=drain-regen;
-        if(net>0)spendEnergy(game,net*dt);
-        else p.energy=clamp(p.energy-net*dt,0,maxEnergy(p));
-      }
+      const net=drain-regen;
+      if(net>0)spendEnergy(game,net*dt);
+      else p.energy=clamp(p.energy-net*dt,0,maxEnergy(p));
       if (p.energy>0 && p.glide>0) p.glide=0;
       if (p.energy<=0 && !p.glide) {
         p.glide=p.bed>=4?4:1.5;

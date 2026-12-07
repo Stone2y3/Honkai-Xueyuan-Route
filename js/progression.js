@@ -29,21 +29,6 @@
     return true;
   }
 
-  function objective(game) {
-    const p=game.p;
-    if (!p.takeoff) return {id:'01',text:'充好电，驾驶飞床离开求是广场',hint:'WASD 或方向键 · 到飞床旁按 E 登床，再飞出岛边',island:'plaza'};
-    if (!p.manual) return {id:'02',text:'飞往图书馆，取回《航模手册》',hint:'图书馆在求是广场正北 · 到门口按 E',island:'library'};
-    if (p.canteenTickets<3) return {id:'03',text:`在学二食堂楼攒到 3 张食堂券（${p.canteenTickets}/3）`,hint:'捡餐券，或击退学二食堂的蓝白学生',island:'canteen2'};
-    if (p.scared<5) return {id:'04',text:`累计击退 5 名抢饭学生（${p.scared}/5）`,hint:'鼠标左键近战、右键远程 · 清场 12 秒后学生会刷新',island:'canteen2'};
-    if (p.bed<2) return {id:'05',text:'返回求是广场，把载具升级到 Lv2',hint:'先升工作台 · 主楼可找金属，图书馆可找电路',island:'plaza'};
-    if (!p.shopDone) return {id:'06',text:'到晨兴音乐厅兑换一件商品',hint:'校园卡 Lv2 已解锁 · 海报需要 3 张食堂券',island:'concert'};
-    if (!p.parts.includes('engine')) return {id:'07',text:'返回求是广场，合成滑翔引擎',hint:'需要金属、塑料和电路 · 缺电路可去 3 号教学楼',island:'plaza'};
-    if (p.bed<5) return {id:'08',text:'在求是广场把北京一号升级到 Lv5',hint:'先完成音乐厅兑换并合成滑翔引擎 · 挑战 P-61 前完成',island:'plaza'};
-    if (!p.bossWon) return {id:'09',text:'在航空航天博物馆击退黑寡妇 P-61',hint:'避开冲撞航线和导弹落点 · 瘫痪时反击',island:'museum'};
-    if (p.parts.length<3) return {id:'10',text:`完成滑翔机（${p.parts.length}/3），准备离校`,hint:'在求是广场合成机翼与尾翼',island:'plaza'};
-    return {id:'11',text:'回到博物馆停机坪，驾驶滑翔机离开学院路',hint:'降落后到门口按 E 起飞',island:'museum'};
-  }
-
   function clueReady(p,id) {
     if(id==='frozen-clock')return true;
     if(id==='unsent-message')return Boolean(p.manual);
@@ -240,7 +225,7 @@
   }
 
   function weaponPrice(level) {
-    return [{metal:3,carbon_prop:1},{metal:5,circuit:1},{metal:8,circuit:3,carbon_prop:1}][level];
+    return [{metal:3,circuit:1},{metal:5,circuit:1},{metal:8,circuit:4}][level];
   }
 
   function upgradeWeapon(game,id) {
@@ -254,5 +239,5 @@
   Sky.progress={name,costText,count,canPay,pay,craft,repairCost,repairVehicle,canUpgrade,recipe,buy,upgradeWeapon,weaponPrice,
     currentTimeClue,collectTimeClue,mainFragments,mainPuzzleState,mainHallStation,mainHallAction,
     collectMainFragment,solveMainPuzzle};
-  Sky.objective=objective;
+  Sky.objective=Sky.quests.current;
 })();

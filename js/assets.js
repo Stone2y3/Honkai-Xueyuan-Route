@@ -11,6 +11,26 @@
   //   ax/ay —— 图片左上角相对精灵锚点 (x, y) 的偏移（像素）
   // 建议按 w×h 的整数倍尺寸出图，保留 image-rendering:pixelated 的锐利感。
   const MANIFEST = {
+    tradeTerminal: { file: 'assets/facilities/trade-terminal.webp' },
+    'item-canteen-meal': { file: 'assets/items/canteen-meal.webp' },
+    'item-circuit': { file: 'assets/items/circuit.webp' },
+    'item-griddle-rice': { file: 'assets/items/griddle-rice.webp' },
+    'item-hacker-computer': { file: 'assets/items/hacker-computer.webp' },
+    'item-loot-algebra': { file: 'assets/items/loot-algebra.webp' },
+    'item-loot-analysis': { file: 'assets/items/loot-analysis.webp' },
+    'item-loot-code': { file: 'assets/items/loot-code.webp' },
+    'item-loot-sock': { file: 'assets/items/loot-sock.webp' },
+    'item-loot-soldier': { file: 'assets/items/loot-soldier.webp' },
+    'item-metal': { file: 'assets/items/metal.webp' },
+    'item-pickled-rice-roll': { file: 'assets/items/pickled-rice-roll.webp' },
+    'item-plastic': { file: 'assets/items/plastic.webp' },
+    'item-pork-rice': { file: 'assets/items/pork-rice.webp' },
+    'item-student-card-fragment': { file: 'assets/items/student-card-fragment.webp' },
+    'item-student-card-youth': { file: 'assets/items/student-card-youth.webp' },
+    'item-ticket': { file: 'assets/items/ticket.webp' },
+    'item-trade-coin': { file: 'assets/items/trade-coin.webp' },
+    'item-unknown-fist': { file: 'assets/items/unknown-fist.webp' },
+    'item-generic': { file: 'assets/items/generic.png' },
     flightBed: { file: 'assets/flight-bed.png' },
     beijingOne: { file: 'assets/aircraft/beijingOne.png', frames: 16, phases: 4, parked: 4 },
     beijingFive: { file: 'assets/aircraft/beijingFive.png', frames: 16, phases: 4 },
@@ -170,7 +190,12 @@
     return get(`flight-${direction}-${index}`)||get(`flight-${direction}-0`);
   }
 
-  Sky.assets = { MANIFEST, get, meta, preload, flightFrame };
+  const itemKey=id=>'item-'+({food:'canteen-meal',loot_student:'student-card-fragment'}[id]||String(id).replaceAll('_','-'));
+  function itemFile(id) {
+    return (meta(itemKey(id))||meta('item-generic')).file;
+  }
+
+  Sky.assets = { MANIFEST, get, meta, preload, flightFrame, itemKey, itemFile };
 
   // 浏览器里尽早开始预加载；失败与否都不阻塞开局。
   if (inBrowser()) {

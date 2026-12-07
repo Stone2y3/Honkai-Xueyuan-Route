@@ -351,6 +351,7 @@
           rect(ctx,enemy.stun>game.elapsed?'#ffd88f':'#ef8f7e',ex-w/2,top,w*enemy.hp/enemy.maxHp,2);
         }
       }
+      Sky.loot.draw(ctx,game,xy,t);
       Sky.creatures.draw(ctx,game,xy,t);
       const card=props.sprite('card',()=>props.card()),T=terrain.T;
       for (const c of game.cards||[]) {
@@ -559,7 +560,7 @@
       ctx.rotate(angle);
       const fade=ctx.createLinearGradient(-Math.max(1,trail),0,0,0);
       fade.addColorStop(0,'#fff1bd00');
-      fade.addColorStop(1,shot.tuned?'#b8e8ff':'#ffe097');
+      fade.addColorStop(1,'#ffe097');
       ctx.strokeStyle=fade;
       ctx.lineWidth=playerHeight*.025;
       ctx.beginPath();
@@ -814,6 +815,7 @@
         const [wx,wy]=xy(wm.x,wm.y);
         art.wingman(ctx,wm,t,game.elapsed,wx,wy);
       }
+      Sky.loot.draw(ctx,game,xy,t);
       this.effects(game,xy,24*art.CHARACTER_MAGNIFICATION);
       ctx.globalAlpha=game.p.invulnerable>game.elapsed&&Math.sin(t*30)>0?.37:1;
       if(game.p.aboard){

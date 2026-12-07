@@ -51,7 +51,7 @@
   }
 
   function pursues(game,enemy) {
-    return !sharedDocumentRead(game)&&game.p.buffs.uniform<=game.elapsed&&distance(game.p,enemy)<165;
+    return !sharedDocumentRead(game)&&distance(game.p,enemy)<165;
   }
 
   function inCombat(game) {

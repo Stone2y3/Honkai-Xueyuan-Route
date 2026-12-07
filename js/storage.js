@@ -64,6 +64,7 @@
       p:{...game.p,x:game.p.x-(game.land?.dx||0),y:game.p.y-(game.land?.dy||0)},
       elapsed:game.elapsed,lastQuit:Date.now(),demoSupply:game.demoSupply,nextAirSpawn:game.airWave.next,
       nodes:game.nodes.all.map(n=>n.ready),
+      loot:game.loot,
       salvage:(game.salvage||[]).map(node=>({
         kind:'salvage',x:node.x,y:node.y,type:node.type,amount:node.amount,
         ready:node.ready,expiresAt:node.expiresAt,source:node.source,

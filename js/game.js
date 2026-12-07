@@ -8,8 +8,8 @@
     stock:{plastic:0,metal:0,circuit:0,ticket:0}, items:{}, bought:{}, stamps:[], timeClues:[], seenEnemies:[], reformed:false,
     mainPuzzle:{fragments:[],solved:false}, pity:{},
     routeVisits:{}, collectChain:{count:0,until:0},
-    weapons:{slingshot:0,tray:0}, ammo:{}, slots:['tray','slingshot'], hot:['energy_bar','bandage'],selected:0,
-    buffs:{tape:0,encore:0,tune:0,uniform:0,solar:0,spotlight:0,thermos:0,slow:0},
+    weapons:{slingshot:0,tray:0}, ammo:{}, slots:['tray','slingshot'], hot:[null,null,null,null],bagSlots:[],questDone:[],selected:0,
+    buffs:{thermos:0,slow:0},
     auto:false,vx:0,vy:0,fx:1,fy:0,hover:0,glide:0,repair:0,bounce:0,wall:false,invulnerable:0,
     wasMoving:false,rollUntil:0,rollInvulnUntil:0,rollDir:1,rollVX:0,rollVY:0,motorHeat:0,motorHeatWarned:false,
     scared:0,canteenRespawn:{},canteenPauseUntil:0,durRecovery:0,starvationTime:0,totalPlastic:0,mouse:{left:false,right:false},
@@ -59,11 +59,19 @@
       if (record) {
         this.p={...this.p,...record.p,vx:0,vy:0,glide:0};
         // Preserve the default shape when a saved build precedes a new field.
-        this.p.buffs={...fresh().buffs,...record.p.buffs};
+        const buffs=fresh().buffs;
+        for(const id of Object.keys(buffs))buffs[id]=record.p.buffs?.[id]??buffs[id];
+        this.p.buffs=buffs;
+        this.p.weapons=Object.fromEntries(Object.entries(this.p.weapons).filter(([id])=>weapons[id]));
+        this.p.ammo=Object.fromEntries(Object.entries(this.p.ammo).filter(([id])=>weapons[id]?.ammo));
+        this.p.bought=Object.fromEntries(Object.entries(this.p.bought).filter(([id])=>Sky.shop.some(([offer])=>offer===id)));
         this.p.airSystems={...fresh().airSystems,...record.p.airSystems};
         this.p.wingmanSystems=fresh().wingmanSystems.map((base,index)=>({...base,...record.p.wingmanSystems?.[index]}));
         // Old saves had the two weapon slots reversed; left is melee, right is ranged now.
-        if (this.p.slots?.[0]==='slingshot'&&this.p.slots?.[1]==='tray') this.p.slots=['tray','slingshot'];
+        this.p.slots=Array.isArray(this.p.slots)?[...this.p.slots]:fresh().slots;
+        this.p.hot=Array.isArray(this.p.hot)?[...this.p.hot]:fresh().hot;
+        this.p.bagSlots=Array.isArray(this.p.bagSlots)?[...this.p.bagSlots]:[];
+        if (!record.p.bagSlots&&this.p.slots?.[0]==='slingshot'&&this.p.slots?.[1]==='tray') this.p.slots=['tray','slingshot'];
         this.p.bed=clamp(Number(this.p.bed)||1,1,Sky.levels.length);
         this.p.energy=clamp(this.p.energy,0,flight.maxEnergy(this.p));
         this.p.routeVisits={...(record.p.routeVisits||{})};
@@ -76,6 +84,18 @@
           {fragments:Array.isArray(record.p.mainPuzzle.fragments)?[...record.p.mainPuzzle.fragments]:[],
             solved:Boolean(record.p.mainPuzzle.solved)}:{fragments:[],solved:false};
       }
+      this.p.questDone=Array.isArray(record?.p.questDone)?[...record.p.questDone]:record?Sky.quests.migrate(this):[];
+      if(record) {
+        Sky.loot.migrate(this.p);
+        this.p.items=Object.fromEntries(Object.entries(this.p.items).filter(([id])=>items[id]));
+        this.p.slots.forEach((id,index)=>{
+          const fallback=index===0?'tray':'slingshot';
+          if(id&&!weapons[id]&&this.p.weapons[fallback]!==undefined&&!this.p.slots.includes(fallback)) {
+            this.p.slots[index]=fallback;
+          }
+        });
+      }
+      Sky.inventory.sync(this.p);
       this.nodes=map.createNodes();
       if (record?.nodes) this.nodes.all.forEach((n,i)=>{n.ready=Number(record.nodes[i])||0;});
       this.elapsed=Number(record?.elapsed)||0;
@@ -92,6 +112,8 @@
       this.airShots=[];
       this.airEffects=[];
       this.salvage=(record?.salvage||[]).filter(node=>node&&node.expiresAt>this.elapsed);
+      this.loot=(record?.loot||[]).filter(node=>node&&Sky.loot.ids[node.id]&&typeof node.scope==='string'&&Number.isFinite(node.x)&&Number.isFinite(node.y))
+        .map(node=>node.scope.startsWith('main_hall:主中楼:')?{...node,scope:node.scope.replace('主中楼','主M楼')}:node);
       this.collectHold=null;
       this.timeClueSeen=null;
       this.airLock=null;
@@ -388,7 +410,7 @@
       if (enemy.island.id==='canteen2') this.p.canteenTickets++;
       this.gain('ticket',1,'击退蓝白学生');
       if (Math.random()<.4) this.p.hunger=clamp(this.p.hunger+30,0,100);
-      if (Math.random()<.12) this.giveItem(enemy.island.id==='north_canteen'?'uniform':Sky.choose(['bandage','energy_bar','tape']));
+      if (Math.random()<.12) this.giveItem(Sky.choose(['bandage','energy_bar']));
       if (this.p.scared===5) this.gain('metal',4,'守住食堂 · 主线奖励');
     }
 
@@ -397,7 +419,7 @@
       if (type==='food') p.hunger=clamp(p.hunger+30,0,100);
       else if (type==='energy') p.energy=clamp(p.energy+6,0,flight.maxEnergy(p));
       else if (type==='item') {
-        this.giveItem(Sky.choose(['energy_bar','tape','bandage']));
+        this.giveItem(Sky.choose(['energy_bar','bandage']));
         return;
       } else {
         p.stock[type]+=amount;
@@ -616,7 +638,8 @@
     }
 
     interactable() {
-      if (this.isBoss) return Sky.boss.vehicleAction(this);
+      const drop=Sky.loot.action(this);
+      if (this.isBoss) return drop||Sky.boss.vehicleAction(this);
       const island=this.land;
       const p=this.p;
       if(Sky.flight.isAirborne(this)&&island)
@@ -631,7 +654,9 @@
         if(stairs)return stairs;
         const archive=Sky.progress.mainHallAction(this);
         if(archive)return archive;
-        if(p.floor!==1)return null;
+        const trade=Sky.trade.action(this);
+        if(trade)return trade;
+        if(p.floor!==1)return drop;
       }
       const clue=this.nearbyTimeClue(40);
       if(clue) {
@@ -657,6 +682,7 @@
           act:()=>node.sealed?this.beginCollect(node):this.collect(node),
         };
       }
+      if (drop) return drop;
       if (!island) return null;
       const inside=this.inside===island.id;
       let wing=p.wing;
@@ -667,14 +693,6 @@
           .sort((a,b)=>Math.hypot(dx-a.x,dy-a.y)-Math.hypot(dx-b.x,dy-b.y))[0];
         if(!entry)return nearby;
         wing=entry.name;
-      }else if(inside&&island.kind==='food'){
-        const counter=Sky.floors.project(island,190,128,true);
-        if(distance(p,counter)<=52)return {label:'使用食堂兑换机',act:()=>this.openCanteen()};
-        if(distance(p,Sky.door(island,inside))>20)return nearby;
-      }else if(inside&&island.id==='concert'){
-        const counter=Sky.floors.project(island,320,139,true);
-        if(distance(p,counter)<=52)return {label:'使用晨兴音乐厅兑换站',act:()=>this.openConcert()};
-        if(distance(p,Sky.door(island,inside))>20)return nearby;
       }else if(distance(p,Sky.door(island,inside))>(inside?20:42))return nearby;
       if (island.id==='plaza') return {label:'使用工作台',act:()=>{
         this.facilityFeedback('workshop','打开工作台');
@@ -702,7 +720,12 @@
         Sky.buildings.leave(this);
         this.save();
       }};
-      if (island.id==='museum' && p.bossWon && p.parts.length===3) return {label:'驾驶滑翔机离校',act:()=>this.finish()};
+      if (island.id==='museum' && p.bossWon && p.parts.length===3) {
+        if (!Sky.quests.completed(this,Sky.quests.tasks.length-1)) {
+          return {label:'打开任务书 · 提交离校准备',act:()=>this.panel('quests')};
+        }
+        return {label:'驾驶滑翔机离校',act:()=>this.finish()};
+      }
       if (island.id==='museum' && !p.bossWon) {
         if(p.bed<5)return {
           label:'停机坪被探照灯封锁 · 先将载具升级到 Lv5',
@@ -710,7 +733,6 @@
         };
         return {label:'进入停机坪挑战黑寡妇',act:()=>Sky.boss.start(this)};
       }
-      if (island.kind==='food') return {label:'使用食堂兑换机',act:()=>this.openCanteen()};
       if (island.id==='main_hall'&&p.bench===1&&p.manual&&this.inside===island.id) {
         return {label:'使用航模社工作台',act:()=>{
           this.facilityFeedback('workshop','打开航模社工作台');
@@ -731,36 +753,14 @@
       }
     }
 
-    openCanteen() {
-      this.facilityFeedback('food','打开食堂兑换机');
-      this.panel('canteen');
-    }
-
-    openConcert() {
-      this.facilityFeedback('music','打开晨兴音乐厅兑换站');
-      this.panel('shop');
-      this.save();
-    }
-
-    useItem() {
+    useItem(id=this.p.hot[this.p.selected]) {
       const {p,elapsed:t}=this;
-      const id=p.hot[p.selected];
       if (!p.items[id]) return this.pulse('该快捷格没有道具 · 点击装备栏整备','warn');
       p.items[id]--;
+      if(!p.items[id]&&p.hot.includes(id))p.hot[p.hot.indexOf(id)]=null;
       if (id==='energy_bar') p.energy+=8;
-      if (id==='old_battery') { p.energy+=15; p.dur=Math.max(1,p.dur-3); }
-      if (id==='solar_patch') p.buffs.solar=t+30;
-      if (id==='thermite') p.dur+=30;
-      if (id==='tape') { p.dur+=12; p.buffs.tape=t+10; }
       if (id==='bandage') p.hp=Math.min(100,p.hp+20);
       if (id==='thermos') { p.hunger=Math.min(100,p.hunger+30); p.buffs.thermos=t+60; }
-      if (id==='uniform') p.buffs.uniform=t+8;
-      if (id==='whistle') for (const enemy of this.enemies) {
-        if (this.land===enemy.island && distance(enemy,p)<=220) enemy.stun=t+3;
-      }
-      if (id==='spotlight') p.buffs.spotlight=t+15;
-      if (id==='tuning_fork') p.buffs.tune=t+3600;
-      if (id==='encore') { p.energy=flight.maxEnergy(p); p.buffs.encore=t+8; }
       p.energy=clamp(p.energy,0,flight.maxEnergy(p));
       p.dur=clamp(p.dur,0,flight.stats(p).dur);
       this.pulse(`使用了${items[id]}`);
@@ -836,6 +836,24 @@
           else this.panel(this.openPanel==='sandbox'?null:'sandbox');
         }
         return;
+      }
+      if ((key==='KeyJ'||key==='KeyI')&&(!this.openPanel||['quests','inventory'].includes(this.openPanel))) {
+        event.preventDefault();
+        if (down&&!event.repeat) {
+          const panel=key==='KeyJ'?'quests':'inventory';
+          this.panel(this.openPanel===panel?null:panel);
+        }
+        return;
+      }
+      if (this.openPanel==='quests'&&down) {
+        if (key==='ArrowLeft'||key==='ArrowRight') {
+          event.preventDefault();
+          if (!event.repeat) this.ui.turnQuestPage(key==='ArrowLeft'?-1:1);
+          return;
+        }
+        if (['KeyW','KeyA','KeyS','KeyD'].includes(key)&&!event.repeat) {
+          this.panel(null);
+        }
       }
       if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(key)) event.preventDefault();
       if (!down) { this.keys.delete(key); return; }

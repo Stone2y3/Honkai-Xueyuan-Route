@@ -58,9 +58,10 @@
 
 ## 3. 运行方式
 
-1. 双击根目录的 `index.html`（已打包为单文件，无需安装依赖或启动服务器）。
-2. 剧情音乐位于 `assets/audio/`，请保持该文件夹与 `index.html` 的相对位置；只发送 `index.html` 时游戏可以运行，但没有背景音乐。
+1. 双击根目录的 `index.html`（外链版，约 67 KB，无需安装依赖或启动服务器）。它只引用 `css/`、`js/`、`assets/`，请把整个文件夹一起移动，不要单独拿出 `index.html`。
+2. 剧情音乐位于 `assets/audio/`，请保持该文件夹与 `index.html` 的相对位置。
 3. 存档保存在浏览器 `localStorage`，换文件路径或网址打开会分开存档。
+4. `index.single.html` 是把 CSS / JS / 贴图全部内联的单文件版（约 30 MB），只需要它和 `assets/audio/` 就能运行；只发送这一个文件时游戏可以运行，但没有背景音乐。
 
 ### 调试模式
 
@@ -97,7 +98,8 @@
 ### 技术与目录
 
 ```text
-index.html          # 唯一入口：已内联 CSS / JS / 贴图的单文件
+index.html          # 入口（外链版）：引用 css/、js/、assets/，约 67 KB
+index.single.html   # 单文件版：已内联 CSS / JS / 贴图，约 30 MB（`--single` 生成）
 css/                # 样式
 js/                 # 游戏源码（game / flight / combat / aircombat / wingman / boss / ui ...）
 assets/             # 贴图与音频
@@ -107,11 +109,12 @@ scripts/            # shell.txt（HTML 模板）、package.cjs（打包）、smo
 修改源码或素材后，在项目根目录运行（需要 Node.js，无需安装额外 npm 包）：
 
 ```powershell
-node scripts/package.cjs   # 重新生成单文件 index.html
-node scripts/smoke.cjs     # 自动测试
+node scripts/package.cjs            # 生成外链版入口 index.html（约 67 KB）
+node scripts/package.cjs --single    # 生成单文件版 index.single.html（约 30 MB）
+node scripts/smoke.cjs               # 自动测试（按当前的 index.html 自动适配两种产物）
 ```
 
-测试覆盖地图、楼层、主线、存档、剧情、机场、空战、僚机、配件升级和单文件打包。
+测试覆盖地图、楼层、主线、存档、剧情、机场、空战、僚机、配件升级和入口打包（外链版的引用文件与体积、单文件版的内嵌内容）。
 
 ---
 

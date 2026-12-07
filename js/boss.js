@@ -84,6 +84,7 @@
     game.music?.play('explore');
     game.setCamera(true);
     game.flash=.44;
+    Sky.loot.leaveArena(game,won&&!abandon);
     if (abandon) return;
     if (won) {
       p.bossWon=true;

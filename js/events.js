@@ -80,7 +80,7 @@
     if (event==='lunch') { p.hunger=clampHunger(p.hunger+20); game.pulse('食堂开饭 · 饱食 +20'); }
     if (event==='wind') { e.reversed=t+1.5; game.pulse('乱流 · 操控短暂反转','warn'); }
     if (event==='eclipse') { e.eclipsed=true; e.eclipse=t+90; game.pulse('日食 · 充能效率减半','warn'); }
-    if (event==='club') { e.club=true; game.giveItem('tape'); game.pulse('社团招新 · 社员送来绝缘胶带'); }
+    if (event==='club') { e.club=true; game.giveItem('bandage'); game.pulse('社团招新 · 社员送来创可贴'); }
   }
 
   const clampHunger=value=>Math.min(100,value);

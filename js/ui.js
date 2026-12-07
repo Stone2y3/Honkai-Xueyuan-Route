@@ -20,6 +20,14 @@
     if (text!==undefined) el.textContent=text;
     return el;
   }
+  function itemImage(id,classes='item-art') {
+    const image=make('img',classes);
+    image.alt='';
+    image.draggable=false;
+    if(id)image.src=Sky.assets.itemFile(id);
+    return image;
+  }
+
   function button(text,onClick,disabled=false,classes='action') {
     const b=make('button',classes,text);
     b.type='button'; b.disabled=disabled;
@@ -161,7 +169,7 @@
     for(const node of game.nodes.all) if(Sky.map.available(node,game)){
       const pt=Sky.map.location(node);
       const hot=node===hotspot;
-      ctx.fillStyle=hot?'#fff2a8':node.scoutedUntil>game.elapsed?'#66c9dc':p.buffs.spotlight>game.elapsed?'#d39b3d':'#efb958';
+      ctx.fillStyle=hot?'#fff2a8':node.scoutedUntil>game.elapsed?'#66c9dc':'#efb958';
       ctx.fillRect(x(pt.x)-(hot?2:1),y(pt.y)-(hot?2:1),detail?3:hot?2:2,detail?3:hot?2:2);
       if(hot&&detail) {
         ctx.strokeStyle='#e8912d';ctx.lineWidth=1;
@@ -180,9 +188,6 @@
       ctx.strokeStyle='#42bfc9';ctx.fillStyle='#dffcff';ctx.lineWidth=1;
       ctx.beginPath();ctx.arc(cx,cy,detail?4.5:3,0,Math.PI*2);ctx.fill();ctx.stroke();
       ctx.beginPath();ctx.moveTo(cx,cy-2);ctx.lineTo(cx,cy);ctx.lineTo(cx+2,cy);ctx.stroke();
-    }
-    if (p.buffs.spotlight>game.elapsed) {
-      for(const enemy of game.enemies)if(enemy.hp>0){ctx.fillStyle='#ef6a63';ctx.fillRect(x(enemy.x),y(enemy.y),2,2);}
     }
     for(const node of game.nodes.air) {
       if(!(node.scoutedUntil>game.elapsed))continue;
@@ -240,11 +245,20 @@
       this.storyProgress=$('story-progress');
       this.storyNext=$('story-next');
       this.materials=new Map();
+      this.itemTip=make('div','item-tooltip');
+      this.itemTip.id='item-tooltip';
+      this.itemTip.setAttribute('role','tooltip');
+      this.itemTip.hidden=true;
+      document.querySelector('.shell').append(this.itemTip);
+      this.dialog.addEventListener('scroll',()=>this.hideItemTip(),{passive:true});
       // 武器槽对应鼠标左右键，用纯文本小标签；道具槽点击后直接使用。
-      this.slots=['weapon-one','weapon-two','quick-one','quick-two'].map((id,index)=>{
+      this.slots=['weapon-one','weapon-two','quick-one','quick-two','quick-three','quick-four'].map((id,index)=>{
         const outer=$(id), key=index<2?make('span','slot-key',index===0?'左键':'右键'):null, value=make('small');
         if (key) outer.append(key);
-        outer.append(value);
+        const icon=itemImage(null,'item-art hud-item-art');
+        icon.hidden=true;
+        outer.append(icon,value);
+        this.watchItem(outer,()=>index<2?this.game.p.slots[index]:this.game.p.hot[index-2]);
         if (index>=2) {
           outer.style.pointerEvents='auto';
           outer.title='点击使用道具';
@@ -255,14 +269,13 @@
             this.game.useItem();
           });
         }
-        return {outer,key,value};
+        return {outer,key,value,icon};
       });
       for (const key of Object.keys(game.p.stock)) {
         const r=resources[key], item=make('span');
-        const color=make('i');
-        color.style.setProperty('--swatch',r.color);
         const total=make('strong','','0');
-        item.append(color,document.createTextNode(r.name),total);
+        item.append(itemImage(key,'item-art hud-item-art'),document.createTextNode(r.name),total);
+        this.watchItem(item,()=>key);
         $('materials').append(item);
         this.materials.set(key,total);
       }
@@ -273,6 +286,9 @@
         const saved=storage.saved();
         if (saved) this.start(saved);
       });
+      $('mission').addEventListener('click',()=>game.panel('quests'));
+      $('inventory').addEventListener('click',()=>game.panel('inventory'));
+      $('updates').addEventListener('click',()=>game.panel('updates'));
       $('scores').addEventListener('click',()=>game.panel('leaderboard'));
       $('audio').addEventListener('click',()=>this.toggleAudio());
       document.addEventListener('fullscreenchange',()=>{
@@ -354,6 +370,7 @@
     }
 
     start(record,options) {
+      this.inventoryPage=0;
       this.pending=null;
       if (this.game.sfxEnabled) this.game.sceneEffects.unlock();
       this.game.music?.unlock();
@@ -425,28 +442,74 @@
 
     paragraph(text,classes) { this.body.append(make('p',classes||'',text)); }
 
+    hideItemTip(owner) {
+      if(owner&&owner!==this.tipOwner)return;
+      this.tipOwner?.removeAttribute('aria-describedby');
+      this.tipOwner=null;
+      this.itemTip.hidden=true;
+    }
+
+    watchItem(el,getId) {
+      const show=()=>{
+        const id=getId();
+        if(!id)return;
+        this.hideItemTip();
+        const name=progress.name(id);
+        this.itemTip.replaceChildren(itemImage(id,'item-tip-art'),make('strong','',name),
+          make('span','','效果：待定'),make('span','','描述：'+name));
+        this.tipOwner=el;
+        el.setAttribute('aria-describedby',this.itemTip.id);
+        this.itemTip.hidden=false;
+        const bounds=el.getBoundingClientRect(),tip=this.itemTip.getBoundingClientRect();
+        const x=clamp(bounds.left,8,Math.max(8,window.innerWidth-tip.width-8));
+        const down=bounds.bottom+8;
+        const y=down+tip.height<=window.innerHeight?down:Math.max(8,bounds.top-tip.height-8);
+        this.itemTip.style.left=x+'px';
+        this.itemTip.style.top=y+'px';
+      };
+      el.addEventListener('pointerenter',show);
+      el.addEventListener('pointerleave',()=>this.hideItemTip(el));
+      el.addEventListener('focus',show);
+      el.addEventListener('blur',()=>this.hideItemTip(el));
+    }
+
+    itemRow(id,...args) {
+      const el=row(...args);
+      el.querySelector('strong').prepend(itemImage(id,'item-art item-row-art'));
+      el.tabIndex=0;
+      this.watchItem(el,()=>id);
+      return el;
+    }
+
     stock() {
       const grid=make('div','stock');
       const {p}=this.game;
       for (const [key,n] of Object.entries(p.stock)) {
-        const card=make('div'), dot=make('i','stock-color');
-        dot.style.setProperty('--swatch',resources[key].color);
-        card.append(dot,make('span','',resources[key].name),make('strong','',n));
+        const card=make('div');
+        card.tabIndex=0;
+        this.watchItem(card,()=>key);
+        card.append(itemImage(key,'item-art item-row-art'),make('span','',resources[key].name),make('strong','',n));
         grid.append(card);
       }
       this.body.append(grid);
     }
 
     show(id,refresh=false) {
+      this.hideItemTip();
       this.dialog.classList.toggle('map-panel',id==='map');
+      this.dialog.classList.toggle('quest-panel',id==='quests');
       if (!id) {
         this.base.hidden=true;
         this.pending=null;
         if (this.game.state==='menu') (this.lastFocus||$('start')).focus();
-        else this.game.canvas.focus();
+        else this.game.canvas.focus({preventScroll:true});
         return;
       }
       if (!refresh) {
+        this.bagSelection=null;
+        if(id==='trade') { this.tradeMode=null;this.tradeNotice=''; }
+        if(id==='quests') this.questPage=Sky.quests.currentIndex(this.game);
+        if(id==='updates') this.releaseIndex=0;
         this.pending=null;
         this.lastFocus=document.activeElement;
         this.game.keys.clear();
@@ -455,8 +518,9 @@
       this.body.replaceChildren();
       const draw={
         new:()=>this.newGame(),prologue:()=>this.prologue(),pause:()=>this.pause(),gear:()=>this.gear(),
-        workshop:()=>this.workshop(),shop:()=>this.shop(),canteen:()=>this.canteen(),
+        workshop:()=>this.workshop(),trade:()=>this.trade(),
         air:()=>this.airCombat(),itemGuide:()=>this.itemGuide(),map:()=>this.map(),stamps:()=>this.stamps(),
+        inventory:()=>this.inventory(),quests:()=>this.quests(),updates:()=>this.updates(),
         sandbox:()=>this.sandbox(),mainPuzzle:()=>this.mainPuzzle(),leaderboard:()=>this.leaderboard(),
       }[id];
       draw?.();
@@ -464,6 +528,116 @@
     }
 
     refresh() { this.show(this.game.openPanel,true); }
+
+    inventory() {
+      const game=this.game,p=game.p,bag=Sky.inventory;
+      const saved=bag.sync(p);
+      const count=saved.findLastIndex(Boolean)+1;
+      const pages=Math.max(1,Math.ceil(count/bag.PAGE_SIZE));
+      this.inventoryPage=Math.min(this.inventoryPage||0,pages-1);
+      this.heading('物资','背包');
+      this.paragraph('拖动或依次点击两个格子以移动物品。');
+      const same=(a,b)=>a&&b&&a.kind===b.kind&&a.index===b.index;
+      const move=(from,to)=>{
+        if(!same(from,to)&&!bag.move(p,from,to)) this.bagNotice='这个格子不能放入该物品';
+        else { this.bagNotice='';game.save(); }
+        this.bagSelection=null;
+        this.refresh();
+      };
+      const cell=(kind,index,label)=>{
+        const slot={kind,index},id=bag.value(p,slot);
+        const quantity=id?bag.count(p,id):0;
+        const el=button('',()=>{
+          if(this.bagSelection) move(this.bagSelection,slot);
+          else if(id){this.bagSelection=slot;this.refresh();}
+        },false,'inventory-cell');
+        el.dataset.slot=kind;
+        el.dataset.index=index;
+        el.draggable=Boolean(id);
+        el.classList.toggle('picked',Boolean(same(this.bagSelection,slot)));
+        el.setAttribute('aria-label',[label,id?progress.name(id):'空格',quantity>1?'数量 '+quantity:''].filter(Boolean).join(' · '));
+        if(label)el.append(make('small','slot-label',label));
+        if(id) {
+          el.append(itemImage(id,'item-art inventory-item-art'),make('span','slot-name',progress.name(id)));
+          this.watchItem(el,()=>id);
+          if(quantity>1)el.append(make('span','slot-count',quantity===Infinity?'∞':'×'+quantity));
+          el.dataset.item=id;
+        }
+        el.addEventListener('dragstart',event=>{
+          this.hideItemTip();
+          event.dataTransfer.setData('application/x-buaa-slot',JSON.stringify(slot));
+          event.dataTransfer.effectAllowed='move';
+        });
+        el.addEventListener('dragover',event=>event.preventDefault());
+        el.addEventListener('drop',event=>{
+          event.preventDefault();
+          const value=event.dataTransfer.getData('application/x-buaa-slot');
+          if(!value)return;
+          try {
+            const from=JSON.parse(value);
+            if(['bag','weapon','item'].includes(from.kind)&&Number.isInteger(from.index)&&from.index>=0) move(from,slot);
+          } catch {}
+        });
+        return el;
+      };
+      const grid=make('div','inventory-grid');
+      for(let i=0;i<bag.PAGE_SIZE;i++) grid.append(cell('bag',this.inventoryPage*bag.PAGE_SIZE+i,''));
+      this.body.append(grid);
+      if(pages>1){
+        const pagesBar=make('div','quest-nav');
+        pagesBar.append(button('上一页',()=>{this.inventoryPage--;this.bagSelection=null;this.refresh();},this.inventoryPage===0),
+          make('span','',`${this.inventoryPage+1} / ${pages}`),
+          button('下一页',()=>{this.inventoryPage++;this.bagSelection=null;this.refresh();},this.inventoryPage===pages-1));
+        this.body.append(pagesBar);
+      }
+      const bar=make('div','inventory-quick');
+      for(let i=0;i<2;i++)bar.append(cell('weapon',i,i===0?'左键武器':'右键武器'));
+      for(let i=0;i<4;i++)bar.append(cell('item',i,'道具 '+(i+1)));
+      this.body.append(bar);
+      if(this.bagNotice)this.paragraph(this.bagNotice);
+    }
+
+    turnQuestPage(delta) {
+      if(!Sky.quests.canTurn(this.game,this.questPage,delta))return;
+      this.questPage+=delta;
+      this.refresh();
+      this.body.querySelector('.quest-nav button:not(:disabled)')?.focus({preventScroll:true});
+    }
+
+    quests() {
+      const game=this.game,book=Sky.quests,index=this.questPage,task=book.tasks[index];
+      const submitted=book.completed(game,index);
+      this.heading(`任务 ${task.id} / ${book.tasks.length}`,task.text);
+      const details=make('div','quest-details');
+      details.append(make('p','',task.hint),make('p','quest-check',submitted?'已提交':book.requirements(game,index)));
+      const nav=make('div','quest-nav');
+      nav.append(book.canTurn(game,index,-1)?button('← 上一任务',()=>this.turnQuestPage(-1)):make('span'),
+        button(submitted?'已提交':'检测并提交',()=>{
+          if(!book.submit(game,index))game.pulse('尚未满足任务条件','warn');
+          this.refresh();
+          (this.body.querySelector('.quest-next')||this.body.querySelector('.quest-nav button:not(:disabled)'))?.focus({preventScroll:true});
+        },submitted),
+        book.canTurn(game,index,1)?button('下一任务 →',()=>this.turnQuestPage(1),false,'action quest-next'):make('span'));
+      this.body.append(details,nav,make('p','quest-controls','← / → 翻页 · J 或 Esc 返回游戏'));
+    }
+
+    updates() {
+      const releases=JSON.parse($('release-notes').textContent);
+      const current=releases[this.releaseIndex];
+      this.heading(`版本 ${current.version}`,'更新公告');
+      const tabs=make('div','panel-buttons trade-tabs');
+      releases.forEach(({version},index)=>{
+        const tab=button(`版本 ${version}`,()=>{
+          this.releaseIndex=index;
+          this.refresh();
+          this.body.querySelector('.release-tabs [aria-pressed="true"]')?.focus({preventScroll:true});
+        });
+        tab.setAttribute('aria-pressed',String(index===this.releaseIndex));
+        tabs.append(tab);
+      });
+      tabs.classList.add('release-tabs');
+      this.body.append(tabs,make('div','release-notes',current.notes.split('\n').slice(2).join('\n')));
+    }
 
     newGame() {
       this.heading('NEW GAME','开始新游戏');
@@ -611,55 +785,57 @@
       this.body.append(actions);
     }
 
-    canteen() {
-      const game=this.game,p=game.p;
-      this.heading('CAMPUS CANTEEN',game.land.name);
+    trade() {
+      const game=this.game,market=Sky.trade;
+      this.heading(game.land.name,'霓虹交易终端');
       this.stock();
-      const area=this.actions();
-      for (const [type,amount,price] of [['food',1,{ticket:1}],['plastic',3,{ticket:1}],['metal',2,{ticket:2}]]) {
-        area.append(row(type==='food'?'热饭一份 · 饱食 +30':`${resources[type].name} ×${amount}`,
-          progress.costText(price),button('兑换',()=>{
-            if (progress.pay(p,price)) {
-              game.gain(type,amount,'食堂兑换');
-              game.facilityFeedback(type==='food'?'food':'supply',
-                type==='food'?'领取热饭一份':`领取${resources[type].name} ×${amount}`);
-            }
-            this.refresh();
-          },!progress.canPay(p,price))));
-      }
-      this.paragraph(`一楼固定刷新 ${Sky.canteenStudents[game.land.id]} 名蓝白学生，清场 12 秒后刷新。击退可获得餐券。`);
-    }
-
-    shop() {
-      const game=this.game,p=game.p;
-      this.heading('MORNING MUSIC','晨兴音乐厅 · 兑换站');
-      this.stock();
-      const area=this.actions();
-      for (const [id,price,limit,desc] of Sky.shop) {
-        const left=limit-(p.bought[id]||0);
-        const pending=this.pending===id;
-        const disabled=!left||!progress.canPay(p,price)||
-          (!game.sandbox&&!weapons[id]&&progress.count(p,id)>=5);
-        const caption=!left?'售罄':pending?'确认兑换':'兑换';
-        area.append(row(`${progress.name(id)} · 剩余 ${left}`,`${desc} ｜ ${progress.costText(price)}`,button(caption,()=>{
-          if (!pending) this.pending=id;
-          else { progress.buy(game,id); this.pending=null; }
+      const tabs=make('div','panel-buttons trade-tabs');
+      for(const [mode,label] of [['buy','购买'],['sell','出售']]){
+        const tab=button(label,()=>{
+          this.tradeMode=mode;
+          this.tradeNotice='';
           this.refresh();
-        },disabled,pending?'action confirm':'action')));
+        });
+        tab.setAttribute('aria-pressed',String(this.tradeMode===mode));
+        tabs.append(tab);
       }
-      const actions=make('div','panel-buttons');
-      actions.append(button('保存',event=>put(event.currentTarget,game.save()?'已保存':'存档不可用'),game.sandbox),
-        button('载具与武器整备',()=>game.panel('gear')),
-        button('空中系统',()=>game.panel('air')),
-        button(this.pending==='return'?'确认返回求是广场':'单程返回求是广场',()=>{
-          if (this.pending!=='return') { this.pending='return';this.refresh();return; }
-          flight.returnCamp(game);
-          game.setCamera(true);
-          game.hint=null;
-          this.close();
-          game.save();
-        },false,this.pending==='return'?'action confirm':'action'));
-      this.body.append(actions);
+      this.body.append(tabs);
+      if(this.tradeMode) {
+        const buy=this.tradeMode==='buy';
+        const offers=buy?market.offers(game):market.sales(game);
+        const area=this.actions();
+        if(!offers.length)this.paragraph('背包中没有可出售的物品。');
+        for(const offer of offers){
+          const {id,amount}=offer;
+          const details=buy?progress.costText(offer.price):`获得食堂券 ×${offer.tickets}`;
+          const sold=buy&&offer.limit!==undefined&&(game.p.bought[id]||0)>=offer.limit;
+          area.append(this.itemRow(id,`${progress.name(id)} ×${amount}`,details,
+            button(sold?'售罄':buy?'购买':'出售',()=>{
+              const ok=buy?market.buy(game,id):market.sell(game,id);
+              this.tradeNotice=ok?`${buy?'已购买':'已出售'} ${progress.name(id)} ×${amount}`:'交易失败';
+              this.refresh();
+            },buy&&!market.canBuy(game,offer))));
+        }
+      }
+      if(this.tradeNotice) {
+        const status=make('p','',this.tradeNotice);
+        status.setAttribute('role','status');
+        this.body.append(status);
+      }
+      if(game.land.id==='concert') {
+        const actions=make('div','panel-buttons');
+        actions.append(button('载具与武器整备',()=>game.panel('gear')),
+          button('空中系统',()=>game.panel('air')),
+          button(this.pending==='return'?'确认返回求是广场':'单程返回求是广场',()=>{
+            if(this.pending!=='return') {this.pending='return';this.refresh();return;}
+            flight.returnCamp(game);
+            game.setCamera(true);
+            game.hint=null;
+            this.close();
+            game.save();
+          }));
+        this.body.append(actions);
+      }
     }
 
     gear() {
@@ -687,9 +863,8 @@
         const pack=make('div','panel-buttons');
         if (canEquip) for (const slot of [0,1]) {
           pack.append(button(slot===0?'装到左键':'装到右键',()=>{
-            const other=p.slots.indexOf(id);
-            if (other>=0) [p.slots[slot],p.slots[other]]=[p.slots[other],p.slots[slot]];
-            else p.slots[slot]=id;
+            Sky.inventory.equip(p,id,'weapon',slot);
+            game.save();
             this.refresh();
           },p.slots[slot]===id));
         }
@@ -698,7 +873,7 @@
           progress.upgradeWeapon(game,id);
           this.refresh();
         },!progress.canPay(p,price)));
-        arms.append(row(`${def.name} +${level}`,
+        arms.append(this.itemRow(id,`${def.name} +${level}`,
           `${p.slots.includes(id)?`已装备 ${p.slots.indexOf(id)===0?'左键':'右键'} · `:''}${def.damage} 伤害 · ${def.range}px 射程${def.ammo?` · 弹药 ${p.ammo[id]}/${def.ammo}`:''}${price&&game.land?.id==='plaza'?` · 强化 ${progress.costText(price)}`:''}`,pack.children.length?pack:null));
       }
       if (!canEquip) this.paragraph('回求是广场或晨兴音乐厅后可更换武器。');
@@ -709,22 +884,19 @@
       for (const [id,n] of carried) {
         const pack=make('div','panel-buttons');
         if (!Sky.passiveItems.includes(id)) {
-          for (const slot of [0,1]) {
+          for (const slot of [0,1,2,3]) {
             pack.append(button(`放入 ${slot+1}`,()=>{
-              const other=p.hot.indexOf(id);
-              if (other>=0) [p.hot[slot],p.hot[other]]=[p.hot[other],p.hot[slot]];
-              else p.hot[slot]=id;
+              Sky.inventory.equip(p,id,'item',slot);
+              game.save();
               this.refresh();
             },p.hot[slot]===id));
           }
           pack.append(button('使用',()=>{
-            const slot=p.hot.indexOf(id);
-            if (slot>=0) p.selected=slot;
-            game.useItem();
+            game.useItem(id);
             this.refresh();
           }));
         }
-        supplies.append(row(`${items[id]} ×${n}`,p.hot.includes(id)?`快捷格 ${p.hot.indexOf(id)+1}`:'',pack.children.length?pack:null));
+        supplies.append(this.itemRow(id,`${items[id]} ×${n}`,p.hot.includes(id)?`快捷格 ${p.hot.indexOf(id)+1}`:'',pack.children.length?pack:null));
       }
       this.body.append(make('h3','','卸货'));
       const drops=make('div','panel-buttons');
@@ -869,14 +1041,14 @@
       this.body.append(make('h3','','道具'));
       const supplies=this.actions();
       for(const [id,name] of Object.entries(items)) {
-        supplies.append(row(name,Sky.itemSources[id]||'暂无固定来源',
+        supplies.append(this.itemRow(id,name,Sky.itemSources[id]||'暂无固定来源',
           make('small','',Sky.passiveItems.includes(id)?'素材':'可使用/可装备')));
       }
       this.body.append(make('h3','','武器'));
       const arms=this.actions();
       for(const [id,def] of Object.entries(weapons)) {
         const level=game.p.weapons[id];
-        arms.append(row(level===undefined?`${def.name} · 未获得`:`${def.name} · +${level}`,
+        arms.append(this.itemRow(id,level===undefined?`${def.name} · 未获得`:`${def.name} · +${level}`,
           Sky.weaponSources[id]||'暂无固定来源'));
       }
       this.paragraph('随机掉落只会从对应建筑的道具池中抽取；晨兴音乐厅商品属于稳定兑换来源。');
@@ -1042,7 +1214,6 @@
       }
       $('boss-hud').hidden=!game.isBoss;
       $('mini-button').hidden=game.isBoss||Boolean(game.inside);
-      $('mission').hidden=game.isBoss;
       if (game.isBoss) {
         const b=game.boss;
         stat('boss',`${Math.ceil(b.hp)} / ${b.maxHp}`,b.hp/b.maxHp);
@@ -1051,15 +1222,19 @@
           transform:'愤怒变身',volley:'导弹齐射 · 注意新落点',swarm:'机群来袭'};
         put($('boss-state'),phase[b.phase]);
       }
-      const obj=Sky.objective(game);
-      put($('mission-id'),obj.id);put($('mission-text'),obj.text);
+      put($('quest-status'),p.questDone.length+'/'+Sky.quests.tasks.length);
       for (const [key,out] of this.materials) put(out,p.stock[key]);
       for (const [index,slot] of this.slots.entries()) {
         const id=index<2?p.slots[index]:p.hot[index-2];
         const text=index<2
-          ? weapons[id].name+(weapons[id].ammo?` ${p.ammo[id]}`:'')
+          ? (weapons[id]?weapons[id].name+(weapons[id].ammo?` ${p.ammo[id]}`:''):'空')
           : `${p.items[id]?items[id]+' ×'+p.items[id]:'空'}`;
         put(slot.value,text);
+        slot.icon.hidden=!id;
+        if(id){
+          const file=Sky.assets.itemFile(id);
+          if(slot.icon.getAttribute('src')!==file)slot.icon.src=file;
+        }
         slot.outer.classList.toggle('selected',index===p.selected+2);
       }
       put($('card-text'),`${game.sandbox?'调试 · ':''}校园卡 Lv${p.card}`);
@@ -1086,7 +1261,7 @@
       if (game.debug) put($('debug'),`${Math.round(game.fps)} FPS\n${Math.round(p.x)}, ${Math.round(p.y)} · ${game.isBoss?'BOSS':land?'DOCKED':p.glide?'GLIDING':'FLYING'}\nWGT ${game.sandbox?0:flight.weight(p)} / ${flight.capacity(p)}`);
       if (!game.isBoss&&!game.inside) {
         minimap($('mini'),game);
-        const target=byId[obj.island];
+        const target=byId[Sky.objective(game).island];
         const route=flight.estimateRoute(game,Sky.center(target));
         put($('mini-distance'),route.distance<52?'目标附近':
           `${route.seconds.toFixed(1)}s · 耗电 ${route.energy.toFixed(1)} · ${game.sandbox?'免载重':`载重 ${flight.weight(p)}/${flight.capacity(p)}`}`);

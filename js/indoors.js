@@ -44,6 +44,11 @@
     const a=F.project(g.land,g.p.x,g.p.y),b=F.project(g.land,x,y);
     let dx=b.x-a.x,dy=b.y-a.y;
     const objects=fixtures(g);
+    const terminal=Sky.trade.marker(g);
+    if(terminal) {
+      const width=Sky.trade.height*8/9;
+      objects.push([terminal.x-width/2,terminal.y-10,width,10,'terminal']);
+    }
     for(const [u,v,w,h,type] of objects){
       if(type==='court'||a.y<=v-2||a.y>=v+h+2)continue;
       if(dx>0&&a.x<=u-3+.001)dx=Math.min(dx,u-3-a.x);
@@ -284,23 +289,35 @@
     return {x:Sky.clamp(at.x-w/2,0,640-w),y:Sky.clamp(at.y-h/2,0,360-h),w,h};
   }
   function facilityMarker(g){
-    const p=g.p,k=g.land.kind;
+    const p=g.p;
     if(p.wing==='图书馆'&&p.floor===1)
       return {kind:'manual',x:83,y:136,label:'航模手册',state:p.manual?'done':'ready'};
-    if(k==='food')
-      return {kind:'food',x:190,y:128,label:'食堂兑换',state:p.card<g.land.card?'locked':'ready'};
-    if(k==='concert')
-      return {kind:'music',x:320,y:139,label:'音乐厅兑换',state:p.card<g.land.card?'locked':'ready'};
     if(g.land.id==='main_hall'&&p.wing==='主楼'&&p.floor===1&&p.manual&&p.bench===1)
       return {kind:'workshop',x:320,y:315,label:'航模社',state:'ready'};
     return null;
   }
+  function drawTerminal(c,terminal,t) {
+    const img=Sky.assets.get('tradeTerminal');
+    if(!img) {
+      Sky.art.facilitySticker(c,terminal.x,terminal.y-12,'supply',t,'ready','交易终端');
+      return;
+    }
+    const h=Sky.trade.height,w=h*img.naturalWidth/img.naturalHeight;
+    c.save();
+    c.imageSmoothingEnabled=false;
+    c.drawImage(img,Math.round(terminal.x-w/2),terminal.y-h,w,h);
+    c.restore();
+  }
+
   function draw(renderer,g,t){
     const c=renderer.ctx,key=[g.land.id,g.p.wing,g.p.floor].join('/');
     if(renderer.interiorKey!==key){renderer.interiorImage=background(g);renderer.interiorKey=key;}
     c.drawImage(renderer.interiorImage,0,0,640,360);
     const facility=facilityMarker(g);
     if(facility)Sky.art.facilitySticker(c,facility.x,facility.y, facility.kind,t,facility.state,facility.label);
+    const terminal=Sky.trade.marker(g);
+    const terminalInFront=terminal&&F.project(g.land,g.p.x,g.p.y).y<terminal.y;
+    if(terminal&&!terminalInFront)drawTerminal(c,terminal,t);
     const archive=Sky.progress.mainHallStation(g);
     if(archive) Sky.art.timeClue(c,archive.screen[0],archive.screen[1],t);
     const xy=(x,y)=>{const a=F.project(g.land,x,y);return [a.x,a.y]};
@@ -334,10 +351,12 @@
       c.drawImage(sprite,-4,-5.5,8,11);
       c.restore();
     }
+    Sky.loot.draw(c,g,xy,t);
     Sky.creatures.draw(c,g,xy,t,true);
     const scale=Sky.art.CHARACTER_MAGNIFICATION;
     renderer.effects(g,xy,33*scale,scale);
     renderer.player(g,t,xy,33,scale);
+    if(terminalInFront)drawTerminal(c,terminal,t);
     const scene=`${g.land.id}:${g.p.wing}:${g.p.floor}`,fxNow=performance.now()/1000;
     for(const effect of g.facilityFx||[]) {
       if(effect.scene!==scene)continue;
