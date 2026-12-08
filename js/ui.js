@@ -1111,8 +1111,14 @@
     }
 
     leaderboard() {
-      this.heading('LOCAL RECORDS','本地排行榜');
-      this.scoreList(storage.scores());
+      this.heading('GLOBAL RECORDS','全服排行榜');
+      this.paragraph('按通关分数从高到低展示前十名。排行榜仅显示玩家名称与分数。');
+      const online=make('div','online-score-list');
+      online.textContent='正在加载在线排行榜……';
+      this.body.append(online);
+      Sky.onlineLeaderboard.refresh(online);
+      Sky.onlineLeaderboard.watch(online);
+      this.paragraph('本地历史成绩仍保存在当前浏览器中。');
     }
 
     scoreList(list) {
@@ -1137,6 +1143,20 @@
         '她把手放上键盘，从第一行开始删。删到第三行时，手指有些抖。最后，她把草稿箱里那句“宝宝救我”也删掉了。':
         '她关掉了网页，却没有删除那些答案。手机里没有新消息。她盯着空白对话框，第一次意识到，自己一直在等另一个人替她决定。');
       this.body.append(make('strong','points',`${score} 分`));
+      const submitBox=make('section','online-submit');
+      submitBox.append(make('h3','','提交全服成绩'));
+      const nameInput=make('input','online-name');
+      nameInput.type='text';nameInput.maxLength=20;nameInput.autocomplete='nickname';
+      nameInput.placeholder='输入玩家名称（最多 20 字）';nameInput.setAttribute('aria-label','玩家名称');
+      const submitButton=button('提交成绩',async()=>{
+        submitButton.disabled=true;status.textContent='正在提交……';
+        try{await Sky.onlineLeaderboard.submit(nameInput.value,score);status.textContent='提交成功！可在全服排行榜中查看。';}
+        catch(error){status.textContent=error.message||'提交失败，请稍后重试。';}
+        finally{submitButton.disabled=false;}
+      });
+      const status=make('p','online-status','填写名称后提交本次成绩。');
+      submitBox.append(nameInput,submitButton,status);
+      this.body.append(submitBox);
       const grid=make('div','breakdown');
       for (const [title,value] of breakdown) {
         const item=make('div');
